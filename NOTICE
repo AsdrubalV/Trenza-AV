@@ -1,0 +1,9 @@
+Trenza-AV
+Copyright 2026 Asdrubal Vargas
+
+Diseñado por Asdrubal Vargas con asistencia de Claude (Anthropic).
+
+Este proyecto depende de bibliotecas de terceros que se distribuyen por
+separado bajo sus propias licencias:
+  - cryptography (Apache-2.0 o BSD-3-Clause)
+  - pqcrypto (Apache-2.0)
