@@ -1,13 +1,14 @@
 """Trenza-KEM: encapsulación de clave híbrida de tres familias.
 
     X25519        curvas elípticas      (clásico)
-    ML-KEM-768    retículos             (FIPS 203)
-    HQC-192       códigos correctores
+    ML-KEM        retículos             (FIPS 203)
+    HQC           códigos correctores
 
-Los tres secretos se mezclan con SHA3-256 junto con el texto cifrado y la
-clave pública completos. La intención de diseño: la clave resultante se
-mantiene secreta mientras AL MENOS UNO de los tres componentes resista.
-Esa propiedad NO está demostrada formalmente para este combinador.
+Los parámetros concretos los fija la suite (ver suites.py). Los tres
+secretos se mezclan con SHA3-256 junto con el texto cifrado y la clave
+pública completos. La intención de diseño: la clave resultante se mantiene
+secreta mientras AL MENOS UNO de los tres componentes resista. Esa
+propiedad NO está demostrada formalmente para este combinador.
 """
 from __future__ import annotations
 
@@ -18,26 +19,9 @@ from cryptography.hazmat.primitives.asymmetric.x25519 import (
     X25519PrivateKey,
     X25519PublicKey,
 )
-from pqcrypto.kem import hqc_192, ml_kem_768
 
-LABEL = b"Trenza-KEM-v1/X25519+ML-KEM-768+HQC-192"
+from .suites import DEFAULT, X25519_SIZE, Suite
 
-_X_PK = _X_SK = _X_CT = 32
-_M_PK, _M_SK, _M_CT = (
-    ml_kem_768.PUBLIC_KEY_SIZE,
-    ml_kem_768.SECRET_KEY_SIZE,
-    ml_kem_768.CIPHERTEXT_SIZE,
-)
-_H_PK, _H_SK, _H_CT = (
-    hqc_192.PUBLIC_KEY_SIZE,
-    hqc_192.SECRET_KEY_SIZE,
-    hqc_192.CIPHERTEXT_SIZE,
-)
-
-PUBLIC_KEY_SIZE = _X_PK + _M_PK + _H_PK
-CIPHERTEXT_SIZE = _X_CT + _M_CT + _H_CT
-# La clave secreta lleva una copia de la pública: el combinador la necesita.
-SECRET_KEY_SIZE = _X_SK + _M_SK + _H_SK + PUBLIC_KEY_SIZE
 SHARED_SECRET_SIZE = 32
 
 _RAW = (serialization.Encoding.Raw, serialization.PublicFormat.Raw)
@@ -60,10 +44,18 @@ def _lp(data: bytes) -> bytes:
     return len(data).to_bytes(4, "big") + data
 
 
-def combine(ss_x: bytes, ss_m: bytes, ss_h: bytes, *, ct: bytes, pk: bytes) -> bytes:
+def combine(
+    ss_x: bytes,
+    ss_m: bytes,
+    ss_h: bytes,
+    *,
+    ct: bytes,
+    pk: bytes,
+    suite: Suite = DEFAULT,
+) -> bytes:
     """Mezcla los tres secretos en una sola clave de 32 bytes."""
     h = hashlib.sha3_256()
-    h.update(_lp(LABEL))
+    h.update(_lp(suite.kem_label))
     h.update(_lp(ss_x))
     h.update(_lp(ss_m))
     h.update(_lp(ss_h))
@@ -72,7 +64,7 @@ def combine(ss_x: bytes, ss_m: bytes, ss_h: bytes, *, ct: bytes, pk: bytes) -> b
     return h.digest()
 
 
-def keygen() -> tuple[bytes, bytes]:
+def keygen(*, suite: Suite = DEFAULT) -> tuple[bytes, bytes]:
     x_priv = X25519PrivateKey.generate()
     x_pk = x_priv.public_key().public_bytes(*_RAW)
     x_sk = x_priv.private_bytes(
@@ -80,16 +72,20 @@ def keygen() -> tuple[bytes, bytes]:
         serialization.PrivateFormat.Raw,
         serialization.NoEncryption(),
     )
-    m_pk, m_sk = ml_kem_768.keygen()
-    h_pk, h_sk = hqc_192.keygen()
+    m_pk, m_sk = suite.mlkem.keygen()
+    h_pk, h_sk = suite.hqc.keygen()
     pk = x_pk + m_pk + h_pk
     return pk, x_sk + m_sk + h_sk + pk
 
 
-def encaps(pk: bytes) -> tuple[bytes, bytes]:
-    if len(pk) != PUBLIC_KEY_SIZE:
-        raise ValueError(f"la clave pública debe medir {PUBLIC_KEY_SIZE} bytes")
-    x_pk, m_pk, h_pk = _split(pk, _X_PK, _M_PK, _H_PK)
+def encaps(pk: bytes, *, suite: Suite = DEFAULT) -> tuple[bytes, bytes]:
+    if len(pk) != suite.kem_public_key_size:
+        raise ValueError(
+            f"la clave pública debe medir {suite.kem_public_key_size} bytes"
+        )
+    x_pk, m_pk, h_pk = _split(
+        pk, X25519_SIZE, suite.mlkem.PUBLIC_KEY_SIZE, suite.hqc.PUBLIC_KEY_SIZE
+    )
 
     eph = X25519PrivateKey.generate()
     x_ct = eph.public_key().public_bytes(*_RAW)
@@ -97,20 +93,32 @@ def encaps(pk: bytes) -> tuple[bytes, bytes]:
         ss_x = eph.exchange(X25519PublicKey.from_public_bytes(x_pk))
     except ValueError as exc:
         raise ValueError("clave pública X25519 inválida") from exc
-    m_ct, ss_m = ml_kem_768.encaps(m_pk)
-    h_ct, ss_h = hqc_192.encaps(h_pk)
+    m_ct, ss_m = suite.mlkem.encaps(m_pk)
+    h_ct, ss_h = suite.hqc.encaps(h_pk)
 
     ct = x_ct + m_ct + h_ct
-    return ct, combine(ss_x, ss_m, ss_h, ct=ct, pk=pk)
+    return ct, combine(ss_x, ss_m, ss_h, ct=ct, pk=pk, suite=suite)
 
 
-def decaps(sk: bytes, ct: bytes) -> bytes:
-    if len(sk) != SECRET_KEY_SIZE:
-        raise ValueError(f"la clave secreta debe medir {SECRET_KEY_SIZE} bytes")
-    if len(ct) != CIPHERTEXT_SIZE:
-        raise ValueError(f"el texto cifrado debe medir {CIPHERTEXT_SIZE} bytes")
-    x_sk, m_sk, h_sk, pk = _split(sk, _X_SK, _M_SK, _H_SK, PUBLIC_KEY_SIZE)
-    x_ct, m_ct, h_ct = _split(ct, _X_CT, _M_CT, _H_CT)
+def decaps(sk: bytes, ct: bytes, *, suite: Suite = DEFAULT) -> bytes:
+    if len(sk) != suite.kem_secret_key_size:
+        raise ValueError(
+            f"la clave secreta debe medir {suite.kem_secret_key_size} bytes"
+        )
+    if len(ct) != suite.kem_ciphertext_size:
+        raise ValueError(
+            f"el texto cifrado debe medir {suite.kem_ciphertext_size} bytes"
+        )
+    x_sk, m_sk, h_sk, pk = _split(
+        sk,
+        X25519_SIZE,
+        suite.mlkem.SECRET_KEY_SIZE,
+        suite.hqc.SECRET_KEY_SIZE,
+        suite.kem_public_key_size,
+    )
+    x_ct, m_ct, h_ct = _split(
+        ct, X25519_SIZE, suite.mlkem.CIPHERTEXT_SIZE, suite.hqc.CIPHERTEXT_SIZE
+    )
 
     try:
         ss_x = X25519PrivateKey.from_private_bytes(x_sk).exchange(
@@ -118,6 +126,6 @@ def decaps(sk: bytes, ct: bytes) -> bytes:
         )
     except ValueError as exc:
         raise DecapsulationError("componente X25519 inválido") from exc
-    ss_m = ml_kem_768.decaps(m_sk, m_ct)
-    ss_h = hqc_192.decaps(h_sk, h_ct)
-    return combine(ss_x, ss_m, ss_h, ct=ct, pk=pk)
+    ss_m = suite.mlkem.decaps(m_sk, m_ct)
+    ss_h = suite.hqc.decaps(h_sk, h_ct)
+    return combine(ss_x, ss_m, ss_h, ct=ct, pk=pk, suite=suite)
