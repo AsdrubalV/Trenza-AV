@@ -11,6 +11,12 @@ implementaciones nunca interpretan el mismo byte de forma distinta.
           compuesta.
     0x04  nivel 3: X448 + ML-KEM-768 + HQC-192  |  SLH-DSA-SHAKE-192s
     0x05  nivel 5: X448 + ML-KEM-1024 + HQC-256 |  SLH-DSA-SHAKE-256s
+    0x06  como 0x04, más una clave precompartida (PSK) obligatoria
+    0x07  como 0x05, más una clave precompartida (PSK) obligatoria
+
+En las suites con PSK, un secreto simétrico de 32 bytes que las dos partes
+ya comparten por otro canal entra al combinador como un secreto más. No
+depende de ninguna matemática de clave pública.
 
 X448 ofrece unos 224 bits de seguridad clásica y ninguna resistencia
 cuántica; el nivel indicado es el de los componentes poscuánticos.
@@ -24,6 +30,7 @@ from pqcrypto.kem import hqc_192, hqc_256, ml_kem_768, ml_kem_1024
 from pqcrypto.sign import slh_dsa_shake_192s, slh_dsa_shake_256s
 
 X448_SIZE = 56
+PSK_SIZE = 32
 
 # Combinador y función hash del acuerdo de clave (ver kem.py).
 KEM_COMBINER = "SP800-227-eq15"
@@ -39,6 +46,7 @@ class Suite:
     mlkem: ModuleType
     hqc: ModuleType
     slh: ModuleType
+    psk: bool = False  # True: la suite exige una clave precompartida
 
     # --- acuerdo de clave ---
     @property
@@ -108,7 +116,29 @@ LEVEL5 = Suite(
     slh=slh_dsa_shake_256s,
 )
 
-ALL = (LEVEL3, LEVEL5)
+LEVEL3_PSK = Suite(
+    id=0x06,
+    level=3,
+    kem_name="X448+ML-KEM-768+HQC-192+PSK",
+    sig_name="SLH-DSA-SHAKE-192s",
+    mlkem=ml_kem_768,
+    hqc=hqc_192,
+    slh=slh_dsa_shake_192s,
+    psk=True,
+)
+
+LEVEL5_PSK = Suite(
+    id=0x07,
+    level=5,
+    kem_name="X448+ML-KEM-1024+HQC-256+PSK",
+    sig_name="SLH-DSA-SHAKE-256s",
+    mlkem=ml_kem_1024,
+    hqc=hqc_256,
+    slh=slh_dsa_shake_256s,
+    psk=True,
+)
+
+ALL = (LEVEL3, LEVEL5, LEVEL3_PSK, LEVEL5_PSK)
 BY_ID = {s.id: s for s in ALL}
 RETIRED = frozenset({0x01, 0x02, 0x03})
 DEFAULT = LEVEL3

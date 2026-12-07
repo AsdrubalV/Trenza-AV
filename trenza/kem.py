@@ -22,11 +22,25 @@ Para el componente X448, que es un intercambio Diffie-Hellman y no un KEM,
 el "texto cifrado" es la clave pública efímera del emisor y la "clave
 pública" es la del receptor.
 
+Suites con clave precompartida (PSK)
+------------------------------------
+En las suites que la exigen, la PSK entra como un secreto más, justo
+después de los secretos de los componentes (forma multi-secreto de la
+ecuación (14) de la misma norma):
+
+    K = SHA3-256( K1, K2, K3, PSK, c1, c2, c3, ek1, ek2, ek3, domain_sep )
+
+La PSK mide exactamente 32 bytes y debe ser aleatoria y uniforme: no una
+contraseña. El separador de dominio de estas suites es distinto, así que
+una misma entrada nunca produce la misma clave con y sin PSK.
+
 La intención de diseño es que la clave resultante se mantenga secreta
 mientras AL MENOS UNO de los tres componentes resista. La demostración
 citada por la norma cubre dos componentes KEM en el modelo de oráculo
 aleatorio; esta extensión a tres, con un componente Diffie-Hellman, NO
-tiene demostración propia.
+tiene demostración propia. Con PSK, la intención añadida es que la clave
+siga secreta aunque caigan los tres componentes, mientras la PSK sea
+secreta; tampoco está demostrado.
 """
 from __future__ import annotations
 
@@ -39,7 +53,7 @@ from cryptography.hazmat.primitives.asymmetric.x448 import (
     X448PublicKey,
 )
 
-from .suites import DEFAULT, X448_SIZE, Suite
+from .suites import DEFAULT, PSK_SIZE, X448_SIZE, Suite
 
 SHARED_SECRET_SIZE = 32
 
@@ -75,21 +89,38 @@ def _split_ciphertext(ct: bytes, suite: Suite) -> tuple[bytes, ...]:
     )
 
 
+def check_psk(suite: Suite, psk: bytes | None) -> None:
+    """Exige la PSK en las suites que la usan y la rechaza en las demás."""
+    if suite.psk:
+        if psk is None:
+            raise ValueError("esta suite exige una clave precompartida")
+        if len(psk) != PSK_SIZE:
+            raise ValueError(
+                f"la clave precompartida debe medir exactamente {PSK_SIZE} bytes"
+            )
+    elif psk is not None:
+        raise ValueError("esta suite no admite clave precompartida")
+
+
 def combine(
     secrets: Sequence[bytes],
     ciphertexts: Sequence[bytes],
     public_keys: Sequence[bytes],
     *,
     suite: Suite = DEFAULT,
+    psk: bytes | None = None,
 ) -> bytes:
-    """SP 800-227 ec. (15): H(K1,K2,K3, c1,c2,c3, ek1,ek2,ek3, domain_sep).
+    """SP 800-227 ec. (15): H(K1,K2,K3,[PSK], c1,c2,c3, ek1,ek2,ek3, domain_sep).
 
-    El orden de los componentes es siempre X448, ML-KEM, HQC.
+    El orden de los componentes es siempre X448, ML-KEM, HQC. La PSK solo
+    aparece en las suites que la exigen.
     """
     if not (len(secrets) == len(ciphertexts) == len(public_keys) == 3):
         raise ValueError("el combinador necesita exactamente tres componentes")
+    check_psk(suite, psk)
+    shared = (*secrets, psk) if suite.psk else tuple(secrets)
     h = hashlib.sha3_256()
-    for value in (*secrets, *ciphertexts, *public_keys, suite.kem_domain_separator):
+    for value in (*shared, *ciphertexts, *public_keys, suite.kem_domain_separator):
         h.update(_lp(value))
     return h.digest()
 
@@ -108,7 +139,10 @@ def keygen(*, suite: Suite = DEFAULT) -> tuple[bytes, bytes]:
     return pk, x_sk + m_sk + h_sk + pk
 
 
-def encaps(pk: bytes, *, suite: Suite = DEFAULT) -> tuple[bytes, bytes]:
+def encaps(
+    pk: bytes, *, suite: Suite = DEFAULT, psk: bytes | None = None
+) -> tuple[bytes, bytes]:
+    check_psk(suite, psk)
     if len(pk) != suite.kem_public_key_size:
         raise ValueError(
             f"la clave pública debe medir {suite.kem_public_key_size} bytes"
@@ -125,7 +159,11 @@ def encaps(pk: bytes, *, suite: Suite = DEFAULT) -> tuple[bytes, bytes]:
     h_ct, ss_h = suite.hqc.encaps(h_pk)
 
     key = combine(
-        (ss_x, ss_m, ss_h), (x_ct, m_ct, h_ct), (x_pk, m_pk, h_pk), suite=suite
+        (ss_x, ss_m, ss_h),
+        (x_ct, m_ct, h_ct),
+        (x_pk, m_pk, h_pk),
+        suite=suite,
+        psk=psk,
     )
     return x_ct + m_ct + h_ct, key
 
@@ -160,7 +198,10 @@ def component_secrets(
     return ss_x, suite.mlkem.decaps(m_sk, m_ct), suite.hqc.decaps(h_sk, h_ct)
 
 
-def decaps(sk: bytes, ct: bytes, *, suite: Suite = DEFAULT) -> bytes:
+def decaps(
+    sk: bytes, ct: bytes, *, suite: Suite = DEFAULT, psk: bytes | None = None
+) -> bytes:
+    check_psk(suite, psk)
     secrets = component_secrets(sk, ct, suite=suite)
     pk = sk[-suite.kem_public_key_size :]
     return combine(
@@ -168,4 +209,5 @@ def decaps(sk: bytes, ct: bytes, *, suite: Suite = DEFAULT) -> bytes:
         _split_ciphertext(ct, suite),
         _split_public_key(pk, suite),
         suite=suite,
+        psk=psk,
     )

@@ -41,6 +41,12 @@ def test_document_marks_the_handshake_as_demonstration_only(text):
     assert "solo demostración" in text.lower()
 
 
+def test_document_states_the_psk_rules(text):
+    assert "0x06" in text and "0x07" in text
+    assert "exactamente 32 bytes" in text
+    assert "L(K3) || L(PSK)" in text
+
+
 def test_document_lists_every_retired_suite(text):
     for retired in ("0x01", "0x02", "0x03"):
         assert retired in text

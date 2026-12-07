@@ -1,4 +1,4 @@
-# Trenza-AV 0.3 — Propiedades, codificaciones y límites
+# Trenza-AV 0.4 — Propiedades, codificaciones y límites
 
 Este documento fija qué pretende garantizar el prototipo, qué no, y el
 formato exacto de cada dato. Las cifras y cadenas que aparecen aquí se
@@ -9,6 +9,7 @@ comprueban contra el código en `tests/test_docs.py`.
 | Parte | Propiedad buscada | Estado |
 |---|---|---|
 | Acuerdo de clave | La clave de sesión se mantiene secreta frente a un atacante activo (IND-CCA) mientras al menos uno de los tres componentes resista | Intención de diseño. Sigue la forma de NIST SP 800-227, ecuación (15). **Sin demostración propia** para tres componentes |
+| Acuerdo de clave con PSK (suites `0x06` y `0x07`) | La clave de sesión se mantiene secreta aunque caigan los tres componentes, mientras la clave precompartida siga secreta | Intención de diseño. Comprobado que la clave depende de la PSK. **Sin demostración** |
 | Acuerdo de clave | La clave queda atada a cada texto cifrado, cada clave pública y la suite | Comprobado con pruebas de dependencia. No demostrado formalmente como propiedad de ligadura |
 | Firma | Las propiedades de SLH-DSA según FIPS 205 | Heredadas. La firma es la del algoritmo estándar, sin modificar |
 | Canal | Confidencialidad e integridad de AES-256-GCM, con rechazo de registros repetidos o desordenados | Uso estándar de la primitiva. El conjunto no está analizado |
@@ -23,6 +24,9 @@ comprueban contra el código en `tests/test_docs.py`.
   (FIPS 207, aún sin publicar).
 - Nada sobre el efecto de resultados criptoanalíticos recientes o no
   publicados, ni sobre curvas elípticas ni sobre retículos.
+- Que mezclar la clave precompartida de esta forma sea seguro. La norma
+  advierte que los esquemas con claves precompartidas son más complejos
+  que el caso de dos componentes.
 - Interoperabilidad con `draft-preussmattsson-tls-hqckem`, que usa los
   mismos componentes pero concatena los secretos dentro de TLS 1.3.
 
@@ -35,13 +39,19 @@ comprueban contra el código en `tests/test_docs.py`.
 | HQC | Descodificación de síndromes en códigos cuasicíclicos | Se cree que sí |
 | Combinador | SHA3-256 modelado como oráculo aleatorio | Se cree que sí |
 | SLH-DSA | Propiedades de SHAKE256 | Se cree que sí |
+| Clave precompartida | Que sea aleatoria y solo la conozcan las dos partes | Sí: no depende de matemática de clave pública |
 
 Consecuencias:
 
 - El acuerdo de clave necesita que resista uno de los tres primeros **y**
   además SHA3-256.
+- En las suites con PSK basta con que resista uno de los tres componentes
+  **o** que la clave precompartida siga secreta. SHA3-256 sigue siendo
+  necesario en todos los casos.
 - La identidad depende de un solo supuesto: la familia SHA-3. Si cayera,
   caerían a la vez la firma y el combinador.
+- En las suites con PSK, quien no la conozca no puede completar el
+  handshake aunque presente una firma válida.
 
 ## 3. Orden y codificaciones fijados
 
@@ -68,6 +78,10 @@ cifrado, la clave secreta y las entradas del combinador.
 | Firma | SLH-DSA-SHAKE-192s | SLH-DSA-SHAKE-256s |
 | Clave pública de firma | 48 | 64 |
 | **Firma** | **16.224** | **29.792** |
+
+Las suites `0x06` y `0x07` tienen exactamente los mismos tamaños que
+`0x04` y `0x05`. La clave precompartida mide 32 bytes y nunca viaja por la
+red.
 
 ### 3.3 Claves y texto cifrado compuestos
 
@@ -103,6 +117,26 @@ Trenza-KEM-v2/suite-05/X448+ML-KEM-1024+HQC-256/SP800-227-eq15/SHA3-256
 
 Identifica componentes, orden, parámetros, combinador y función hash.
 
+En las suites con clave precompartida, la PSK entra como un secreto más,
+inmediatamente después de `K3`:
+
+```
+K = SHA3-256( L(K1) || L(K2) || L(K3) || L(PSK)
+           || L(c1) || L(c2) || L(c3)
+           || L(ek1) || L(ek2) || L(ek3)
+           || L(domain_sep) )
+```
+
+con estos separadores de dominio:
+
+```
+Trenza-KEM-v2/suite-06/X448+ML-KEM-768+HQC-192+PSK/SP800-227-eq15/SHA3-256
+Trenza-KEM-v2/suite-07/X448+ML-KEM-1024+HQC-256+PSK/SP800-227-eq15/SHA3-256
+```
+
+Como el separador es distinto, las mismas entradas nunca producen la misma
+clave con y sin PSK.
+
 ### 3.5 X448 como componente
 
 X448 es un intercambio Diffie-Hellman (RFC 7748), no un KEM:
@@ -123,11 +157,13 @@ mensaje se firma tal cual. La cadena de contexto de FIPS 205 es:
 ```
 Trenza-Sig-v2/suite-04/SLH-DSA-SHAKE-192s
 Trenza-Sig-v2/suite-05/SLH-DSA-SHAKE-256s
+Trenza-Sig-v2/suite-06/SLH-DSA-SHAKE-192s
+Trenza-Sig-v2/suite-07/SLH-DSA-SHAKE-256s
 ```
 
 ### 3.7 Mensajes del handshake (solo demostración)
 
-| Mensaje | Campos | Suite `0x04` | Suite `0x05` |
+| Mensaje | Campos | Suites `0x04` y `0x06` | Suites `0x05` y `0x07` |
 |---|---|---|---|
 | ClientHello | versión (1) · suite (1) · aleatorio (32) · clave pública compuesta | 5.788 | 8.895 |
 | ServerHello | versión (1) · suite (1) · aleatorio (32) · texto cifrado compuesto · confirmación (32) · firma | 26.412 | 45.903 |
@@ -154,6 +190,16 @@ datos asociados = contador || datos asociados de la aplicación
 - **Las suites retiradas se rechazan siempre:** `0x01`, `0x02` y `0x03`.
 - **Un identificador de suite no se redefine.** Todo cambio de algoritmos
   recibe un identificador nuevo.
+- **La clave precompartida** (suites `0x06` y `0x07`):
+  - Mide exactamente 32 bytes y es aleatoria y uniforme. Nunca una
+    contraseña ni algo derivado de una sin un derivador adecuado.
+  - Se entrega por un canal distinto del que se quiere proteger.
+  - Una PSK por cada par de partes; no se reutiliza con terceros ni en
+    otros protocolos.
+  - Una suite con PSK no funciona sin ella, y una suite sin PSK rechaza
+    que se le pase una: no hay modo en que la PSK se ignore en silencio.
+  - Si la PSK se filtra, la intención de diseño es que la seguridad
+    vuelva a ser la de la suite equivalente sin PSK, no menor.
 - **Fallos de desencapsulación.** ML-KEM y HQC no devuelven error ante un
   texto cifrado alterado: entregan un secreto distinto, y el fallo aparece
   después, al confirmar la clave. X448 devuelve error solo si el punto
@@ -168,6 +214,8 @@ datos asociados = contador || datos asociados de la aplicación
    analizar este.
 4. Revisión de la implementación por especialistas.
 5. Revisar tamaños y nombres cuando se publique FIPS 207.
+6. Un análisis del combinador con clave precompartida, y un mecanismo
+   para identificar y rotar las PSK.
 
 ## 6. Origen de las decisiones
 
@@ -186,3 +234,7 @@ diciembre de 2026):
 
 Las recomendaciones recibidas no implican que sus autores respalden este
 prototipo.
+
+La versión 0.4 añade las suites con clave precompartida. Esa adición no
+procede de la revisión del foro; sigue la idea de los híbridos con clave
+precompartida que describe `draft-preussmattsson-tls-hqckem`.

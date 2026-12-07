@@ -23,6 +23,9 @@ def test_suites_from_earlier_versions_are_retired():
 def test_registry_maps_each_identifier_to_its_suite():
     assert suites.BY_ID[0x04] is suites.LEVEL3
     assert suites.BY_ID[0x05] is suites.LEVEL5
+    assert suites.BY_ID[0x06] is suites.LEVEL3_PSK
+    assert suites.BY_ID[0x07] is suites.LEVEL5_PSK
+    assert set(suites.BY_ID) == {0x04, 0x05, 0x06, 0x07}
     assert suites.DEFAULT is suites.LEVEL3
 
 
@@ -33,8 +36,9 @@ def test_key_agreement_uses_x448_in_every_suite():
 
 
 def test_signature_is_standalone_slh_dsa_shake():
-    assert suites.LEVEL3.sig_name == "SLH-DSA-SHAKE-192s"
-    assert suites.LEVEL5.sig_name == "SLH-DSA-SHAKE-256s"
+    for s in suites.ALL:
+        expected = {3: "SLH-DSA-SHAKE-192s", 5: "SLH-DSA-SHAKE-256s"}[s.level]
+        assert s.sig_name == expected
     for s in suites.ALL:
         assert "+" not in s.sig_name            # ninguna firma compuesta
         assert "shake" in s.slh.__name__
@@ -51,8 +55,9 @@ def test_domain_separator_identifies_the_whole_composite_scheme():
         assert "SHA3-256" in sep                 # función hash
 
 
-def test_domain_separators_differ_between_suites():
-    assert suites.LEVEL3.kem_domain_separator != suites.LEVEL5.kem_domain_separator
+def test_domain_separators_and_contexts_are_unique_per_suite():
+    assert len({s.kem_domain_separator for s in suites.ALL}) == len(suites.ALL)
+    assert len({s.sig_context for s in suites.ALL}) == len(suites.ALL)
 
 
 def test_source_uses_no_sha2_or_255_bit_curve_primitives():

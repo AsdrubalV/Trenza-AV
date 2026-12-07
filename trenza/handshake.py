@@ -18,7 +18,9 @@ Tres mensajes:
   negociación.
 - El cliente ya debe conocer la clave de identidad del servidor (aquí se
   entrega a mano; en un sistema real vendría en un certificado).
-- No autentica al cliente.
+- No autentica al cliente con una clave propia. En las suites con clave
+  precompartida (PSK), solo quien la conoce puede confirmar la clave de
+  sesión, en cualquiera de los dos extremos.
 """
 from __future__ import annotations
 
@@ -105,11 +107,19 @@ class _Keys:
 
 
 class Client:
-    def __init__(self, *, server_identity: bytes, suite: Suite = DEFAULT) -> None:
+    def __init__(
+        self,
+        *,
+        server_identity: bytes,
+        suite: Suite = DEFAULT,
+        psk: bytes | None = None,
+    ) -> None:
         if len(server_identity) != suite.sig_public_key_size:
             raise ValueError(
                 "la clave de identidad del servidor no corresponde a la suite"
             )
+        kem.check_psk(suite, psk)
+        self._psk = psk
         self._suite = suite
         self._identity = server_identity
         self._hello: bytes | None = None
@@ -141,7 +151,9 @@ class Client:
             raise HandshakeError("el servidor no demostró su identidad") from exc
 
         try:
-            shared = kem.decaps(self._kem_sk, core[_HEADER:], suite=suite)
+            shared = kem.decaps(
+                self._kem_sk, core[_HEADER:], suite=suite, psk=self._psk
+            )
         except kem.DecapsulationError as exc:
             raise HandshakeError("texto cifrado KEM inválido") from exc
         finally:
@@ -158,13 +170,20 @@ class Client:
 
 class Server:
     def __init__(
-        self, identity_pk: bytes, identity_sk: bytes, *, suite: Suite = DEFAULT
+        self,
+        identity_pk: bytes,
+        identity_sk: bytes,
+        *,
+        suite: Suite = DEFAULT,
+        psk: bytes | None = None,
     ) -> None:
         if (
             len(identity_pk) != suite.sig_public_key_size
             or len(identity_sk) != suite.sig_secret_key_size
         ):
             raise ValueError("la clave de identidad no corresponde a la suite")
+        kem.check_psk(suite, psk)
+        self._psk = psk
         self._suite = suite
         self._pk = identity_pk
         self._sk = identity_sk
@@ -178,7 +197,9 @@ class Server:
             raise HandshakeError("ClientHello de tamaño incorrecto")
 
         try:
-            ct, shared = kem.encaps(client_hello[_HEADER:], suite=suite)
+            ct, shared = kem.encaps(
+                client_hello[_HEADER:], suite=suite, psk=self._psk
+            )
         except ValueError as exc:
             raise HandshakeError("clave KEM del cliente inválida") from exc
 

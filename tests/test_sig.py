@@ -8,6 +8,8 @@ MESSAGE = b"transferir 100 a Ana"
 EXPECTED_SIZES = {
     0x04: (48, 16224),   # nivel 3: SLH-DSA-SHAKE-192s
     0x05: (64, 29792),   # nivel 5: SLH-DSA-SHAKE-256s
+    0x06: (48, 16224),   # nivel 3 + PSK
+    0x07: (64, 29792),   # nivel 5 + PSK
 }
 
 

@@ -1,4 +1,4 @@
-# Trenza-AV 0.3
+# Trenza-AV 0.4
 
 Prototipo de un acuerdo de clave híbrido que no depende de un solo problema
 matemático: combina curvas elípticas, retículos y códigos correctores, de
@@ -33,6 +33,8 @@ Una suite es un conjunto fijo de algoritmos, identificado por un byte.
 |---|---|---|---|
 | `0x04` | 3 | X448 + ML-KEM-768 + HQC-192 | SLH-DSA-SHAKE-192s |
 | `0x05` | 5 | X448 + ML-KEM-1024 + HQC-256 | SLH-DSA-SHAKE-256s |
+| `0x06` | 3 | Lo mismo que `0x04` + clave precompartida | SLH-DSA-SHAKE-192s |
+| `0x07` | 5 | Lo mismo que `0x05` + clave precompartida | SLH-DSA-SHAKE-256s |
 | `0x01`–`0x03` | — | Retiradas | Retiradas |
 
 Un identificador nunca se reutiliza. Las suites de las versiones 0.1 y 0.2
@@ -44,7 +46,8 @@ quedaron retiradas y cualquier mensaje que las anuncie se rechaza.
 pip install -r requirements.txt
 python3 demo.py             # sesión completa con la suite de nivel 3
 python3 demo.py --nivel 5   # lo mismo con la suite de nivel 5
-python3 -m pytest -q        # unos 40 segundos
+python3 demo.py --psk       # suite con clave precompartida
+python3 -m pytest -q        # unos 2 minutos
 ```
 
 ```python
@@ -62,6 +65,19 @@ canal_servidor = servidor.complete(finished)
 
 registro = canal_cliente.seal(b"saldo?")
 canal_servidor.open(registro)                  # b"saldo?"
+```
+
+Con clave precompartida, las dos partes reciben además el mismo secreto de
+32 bytes por otro canal:
+
+```python
+import secrets
+
+suite = suites.LEVEL3_PSK                      # o suites.LEVEL5_PSK
+psk = secrets.token_bytes(32)                  # se entrega fuera de banda
+
+cliente = handshake.Client(server_identity=banco_pk, suite=suite, psk=psk)
+servidor = handshake.Server(banco_pk, banco_sk, suite=suite, psk=psk)
 ```
 
 ## Diseño
@@ -85,6 +101,23 @@ K = SHA3-256( K1, K2, K3,  c1, c2, c3,  ek1, ek2, ek3,  domain_sep )
 
 Cada entrada se codifica por separado, precedida de su longitud en 4 bytes.
 El detalle byte a byte está en `PROPIEDADES.md`.
+
+### Clave precompartida (suites `0x06` y `0x07`)
+
+Un secreto simétrico de 32 bytes que las dos partes ya comparten entra al
+combinador como un secreto más, justo después de `K3`:
+
+```
+K = SHA3-256( K1, K2, K3, PSK,  c1, c2, c3,  ek1, ek2, ek3,  domain_sep )
+```
+
+No depende de ninguna matemática de clave pública. La intención es que la
+clave de sesión siga secreta aunque cayeran las tres familias, mientras la
+PSK no se filtre. Además, quien no conozca la PSK no puede completar el
+handshake aunque presente una firma válida.
+
+Una suite con PSK no funciona sin ella, y una suite sin PSK rechaza que se
+le pase una.
 
 ### Firma (`trenza/sig.py`)
 
@@ -154,6 +187,13 @@ mucho más rápido a cambio de firmas de mayor tamaño.
 
 ## Cambios
 
+### 0.4
+
+| Cambio | Motivo |
+|---|---|
+| Suites `0x06` y `0x07` con clave precompartida obligatoria | Añade un secreto que no depende de ningún problema de clave pública |
+| Las suites `0x04` y `0x05` no cambian | Una prueba fija su resultado exacto para entradas conocidas |
+
 ### 0.3
 
 Recoge la revisión pública del prototipo en la lista pqc-forum del NIST
@@ -190,6 +230,10 @@ Todas corren una vez por suite.
 - Mover un byte de una entrada a la vecina cambia el resultado.
 - Alterar cualquiera de los tres textos cifrados cambia la clave.
 - Un punto X448 degenerado se rechaza.
+- En las suites con PSK: la clave depende de la PSK, conocer los tres
+  secretos de los componentes no basta sin ella, y un servidor con firma
+  válida pero sin la PSK correcta es rechazado.
+- Las suites ya publicadas conservan su resultado exacto.
 - La firma es la de SLH-DSA estándar bajo el contexto de la suite, y una
   firma hecha con otro contexto se rechaza.
 - Firmas alteradas, de otra clave o de otra suite se rechazan.
@@ -209,6 +253,9 @@ del código.
 - **Sin demostración formal.** La que cita SP 800-227 para la ecuación (15)
   cubre dos componentes KEM. Esta extensión a tres, con un componente
   Diffie-Hellman, no tiene demostración propia.
+- **La clave precompartida no tiene análisis propio.** La norma advierte
+  que los esquemas con claves precompartidas son más complejos. Tampoco
+  hay mecanismo para identificar ni rotar las PSK.
 - **La identidad depende de un solo supuesto.** SLH-DSA descansa en la
   familia SHA-3, igual que el combinador.
 - **Sin auditoría.** Ni este código ni la combinación han sido revisados
