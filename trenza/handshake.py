@@ -1,21 +1,24 @@
-"""Handshake Trenza: el cliente verifica al servidor y acuerdan claves de sesión.
+"""Handshake de DEMOSTRACIÓN: el cliente verifica al servidor y acuerdan claves.
 
-Equivale al papel de RSA en HTTPS. Tres mensajes:
+    ESTE PROTOCOLO NO HA SIDO ANALIZADO. Existe solo para que la demo
+    funcione de extremo a extremo. No se hace ninguna afirmación de
+    seguridad sobre él. El lugar correcto para el acuerdo de clave de
+    Trenza-AV es un protocolo ya estudiado, como TLS 1.3.
+
+Tres mensajes:
 
     1. ClientHello     versión | suite | aleatorio | clave KEM efímera
     2. ServerHello     versión | suite | aleatorio | texto cifrado KEM
-                       | confirmación | firma triple
+                       | confirmación | firma
     3. ClientFinished  confirmación
 
 - La clave KEM del cliente es efímera: nueva en cada sesión.
-- La firma cubre todo lo intercambiado, incluida la suite: un intermediario
-  no puede alterar nada ni forzar una suite distinta sin invalidarla.
+- La firma cubre todo lo intercambiado, incluida la suite.
 - Cada extremo se configura con UNA suite y rechaza cualquier otra; no hay
-  negociación, así que no hay degradación posible por esa vía.
+  negociación.
 - El cliente ya debe conocer la clave de identidad del servidor (aquí se
   entrega a mano; en un sistema real vendría en un certificado).
-- No autentica al cliente: igual que en HTTPS, eso ocurre después, dentro
-  del canal cifrado.
+- No autentica al cliente.
 """
 from __future__ import annotations
 

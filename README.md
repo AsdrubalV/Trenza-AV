@@ -1,13 +1,16 @@
-# Trenza-AV 0.2
+# Trenza-AV 0.3
 
-Prototipo de un esquema criptográfico híbrido que no depende de un solo
-problema matemático. Cada función se apoya en varias familias sin relación
-entre sí, de modo que un atacante tenga que romperlas todas.
+Prototipo de un acuerdo de clave híbrido que no depende de un solo problema
+matemático: combina curvas elípticas, retículos y códigos correctores, de
+modo que un atacante tenga que romper los tres.
 
 Autor: Asdrubal Vargas. Diseñado con asistencia de Claude (Anthropic).
 
 > **Estado: prototipo de investigación.** No está auditado, no tiene
 > demostración formal de seguridad y no debe proteger datos reales.
+
+Qué se afirma, qué no, y el formato exacto de cada dato: ver
+[`PROPIEDADES.md`](PROPIEDADES.md).
 
 ## Qué hace
 
@@ -15,11 +18,11 @@ Cumple el papel que RSA tiene en HTTPS: dos partes que no se conocen
 verifican la identidad del servidor y acuerdan una clave secreta a la vista
 de todos.
 
-| Función | Familias combinadas |
+| Función | Algoritmos |
 |---|---|
-| Acordar la clave de sesión | Curvas elípticas + retículos + códigos |
-| Probar identidad | Curvas elípticas + retículos + funciones hash |
-| Cifrar los datos | AES-256-GCM (simétrico) |
+| Acordar la clave de sesión | X448 + ML-KEM + HQC, mezclados según NIST SP 800-227 |
+| Probar identidad | SLH-DSA (variante SHAKE), sin modificar |
+| Cifrar los datos | AES-256-GCM |
 | Mezclar y derivar claves | SHA3-256, HKDF, HMAC |
 
 ## Suites
@@ -28,12 +31,12 @@ Una suite es un conjunto fijo de algoritmos, identificado por un byte.
 
 | Suite | Nivel | Acuerdo de clave | Firma |
 |---|---|---|---|
-| `0x02` | 3 | X25519 + ML-KEM-768 + HQC-192 | Ed25519 + ML-DSA-65 + SLH-DSA-SHAKE-192s |
-| `0x03` | 5 | X25519 + ML-KEM-1024 + HQC-256 | Ed25519 + ML-DSA-87 + SLH-DSA-SHAKE-256s |
-| `0x01` | — | Retirada | Retirada |
+| `0x04` | 3 | X448 + ML-KEM-768 + HQC-192 | SLH-DSA-SHAKE-192s |
+| `0x05` | 5 | X448 + ML-KEM-1024 + HQC-256 | SLH-DSA-SHAKE-256s |
+| `0x01`–`0x03` | — | Retiradas | Retiradas |
 
-Un identificador nunca se reutiliza. La suite `0x01` de la versión 0.1 quedó
-retirada y cualquier mensaje que la anuncie se rechaza.
+Un identificador nunca se reutiliza. Las suites de las versiones 0.1 y 0.2
+quedaron retiradas y cualquier mensaje que las anuncie se rechaza.
 
 ## Uso
 
@@ -41,7 +44,7 @@ retirada y cualquier mensaje que la anuncie se rechaza.
 pip install -r requirements.txt
 python3 demo.py             # sesión completa con la suite de nivel 3
 python3 demo.py --nivel 5   # lo mismo con la suite de nivel 5
-python3 -m pytest -q        # 90 pruebas, unos 35 segundos
+python3 -m pytest -q        # unos 40 segundos
 ```
 
 ```python
@@ -63,48 +66,51 @@ canal_servidor.open(registro)                  # b"saldo?"
 
 ## Diseño
 
-### Trenza-KEM (`trenza/kem.py`)
+### Acuerdo de clave (`trenza/kem.py`)
 
-Se ejecutan los tres mecanismos y sus secretos se mezclan en uno:
+Se ejecutan los tres mecanismos y sus secretos se mezclan con la forma de
+NIST SP 800-227, sección 4.6, ecuación (15), extendida de dos a tres
+componentes:
 
 ```
-clave = SHA3-256( etiqueta_de_suite
-                  || secreto_X25519 || secreto_ML-KEM || secreto_HQC
-                  || SHA3-256(texto_cifrado) || SHA3-256(clave_pública) )
+K = SHA3-256( K1, K2, K3,  c1, c2, c3,  ek1, ek2, ek3,  domain_sep )
 ```
 
-Cada campo va precedido de su longitud. Incluir el texto cifrado, la clave
-pública y la suite ata la clave resultante a ese intercambio exacto.
+| Símbolo | Qué es |
+|---|---|
+| `K1, K2, K3` | Secretos de X448, ML-KEM y HQC, en ese orden |
+| `c1, c2, c3` | Texto cifrado de cada componente |
+| `ek1, ek2, ek3` | Clave pública de cada componente |
+| `domain_sep` | Cadena que identifica componentes, orden, parámetros, combinador y hash |
 
-### Trenza-Sig (`trenza/sig.py`)
+Cada entrada se codifica por separado, precedida de su longitud en 4 bytes.
+El detalle byte a byte está en `PROPIEDADES.md`.
 
-La firma es la concatenación de tres firmas y las tres deben validar. Cada
-parte firma `SHA3-256(clave_pública_compuesta) || mensaje` bajo un contexto
-propio por algoritmo y suite, para que las partes de dos firmantes no se
-puedan recombinar. Ed25519 puro no admite contexto, así que en su caso el
-contexto se antepone al mensaje.
+### Firma (`trenza/sig.py`)
 
-### Handshake (`trenza/handshake.py`)
+SLH-DSA tal como lo define FIPS 205, con una cadena de contexto propia de
+la suite. No hay construcción propia: las versiones anteriores combinaban
+varias firmas y se abandonó, porque una combinación sin analizar puede
+debilitar los algoritmos que combina.
+
+### Handshake (`trenza/handshake.py`): solo demostración
 
 ```
 Cliente                                              Servidor
    ClientHello: versión | suite | aleatorio | clave KEM efímera
    ------------------------------------------------------------>
    ServerHello: versión | suite | aleatorio | texto cifrado KEM
-                | confirmación | firma triple
+                | confirmación | firma
    <------------------------------------------------------------
    ClientFinished: confirmación
    ------------------------------------------------------------>
                   canal AES-256-GCM en ambas direcciones
 ```
 
-- **Claves efímeras:** el cliente genera una clave KEM nueva por sesión.
-- **Firma sobre todo el intercambio:** cubre ambos mensajes y la identidad
-  del servidor. Alterar cualquier byte, o cambiar la suite, la invalida.
-- **Identidad antes que descifrado:** el cliente verifica la firma antes de
-  usar su clave secreta.
-- **Sin negociación:** cada extremo se configura con una suite y rechaza
-  cualquier otra, de modo que no existe degradación por esa vía.
+Este protocolo no ha sido analizado y no se hace ninguna afirmación de
+seguridad sobre él. Existe para que la demo funcione de extremo a extremo.
+El lugar correcto para el acuerdo de clave es un protocolo ya estudiado,
+como TLS 1.3.
 
 ### Canal (`trenza/channel.py`)
 
@@ -118,80 +124,109 @@ Tomadas con este código, en un solo núcleo, Python 3.13.
 
 | Elemento (bytes) | Nivel 3 | Nivel 5 | RSA-2048 |
 |---|---|---|---|
-| Clave pública de acuerdo | 5.730 | 8.837 | 256 |
-| Texto cifrado de acuerdo | 10.098 | 16.021 | 256 |
-| Clave pública de identidad | 2.032 | 2.688 | 256 |
-| Firma triple | 19.597 | 34.483 | 256 |
-| Handshake completo en la red | 35.557 | 59.473 | — |
+| Clave pública de acuerdo | 5.754 | 8.861 | 256 |
+| Texto cifrado de acuerdo | 10.122 | 16.045 | 256 |
+| Clave pública de identidad | 48 | 64 | 256 |
+| Firma | 16.224 | 29.792 | 256 |
+| Handshake completo en la red | 32.232 | 54.830 | — |
 
 | Paso | Nivel 3 | Nivel 5 |
 |---|---|---|
-| ClientHello (generar clave efímera) | 6–7 ms | 5–9 ms |
-| ServerHello (encapsular + firmar) | 1,6–1,9 s | 1,4–1,5 s |
-| ClientFinished (verificar + desencapsular) | 10–17 ms | 17–25 ms |
+| ClientHello (generar clave efímera) | 7–9 ms | 5–9 ms |
+| ServerHello (encapsular + firmar) | 1,7–2,3 s | 1,5–2,3 s |
+| ClientFinished (verificar + desencapsular) | 10–13 ms | 18–27 ms |
 
-Casi todo el tiempo del servidor es la firma SLH-DSA. Las variantes SHAKE
-"s" (firma pequeña) son las más lentas al firmar; las variantes "f" firman
+Casi todo el tiempo del servidor es la firma SLH-DSA. Las variantes "s"
+(firma pequeña) son las más lentas al firmar; las variantes "f" firman
 mucho más rápido a cambio de firmas de mayor tamaño.
 
-## Cambios en 0.2
+## Trabajo relacionado
+
+- **draft-preussmattsson-tls-hqckem** (IETF) define para TLS 1.3 grupos que
+  combinan HQC, ML-KEM y una curva. Su grupo `HQCKEM256MLKEM1024X448` usa
+  los mismos tres componentes que la suite `0x05` y pesa lo mismo: 8.861 y
+  16.045 bytes. Concatena los secretos y delega la mezcla en TLS.
+- **NIST SP 800-227** describe los combinadores aprobados para KEM
+  compuestos; de ahí sale la forma del combinador.
+- **RFC 10024** define el híbrido de dos componentes X25519 + ML-KEM.
+- **Rosenpass** combina Classic McEliece y ML-KEM junto a WireGuard.
+- **Chempat** propone un combinador genérico en el IETF.
+
+## Cambios
+
+### 0.3
+
+Recoge la revisión pública del prototipo en la lista pqc-forum del NIST
+(diciembre de 2026).
 
 | Cambio | Motivo |
 |---|---|
-| SLH-DSA pasa de SHA-2 a SHAKE | En noviembre de 2026 se publicaron ataques que reducen la seguridad teórica de LMS y XMSS con SHA-2. Esos trabajos no tratan de SLH-DSA; aun así, el prototipo deja de depender de SHA-2. |
-| Se añade Ed25519 a la firma | Varias guías nacionales piden que una firma poscuántica vaya combinada con una clásica. |
-| Suite nueva de nivel 5 | Es el nivel en el que convergen las guías nacionales (ML-KEM-1024, ML-DSA-87). |
-| Suites con identificador propio | La suite `0x01` se retira en vez de redefinirse. |
+| La firma pasa a ser SLH-DSA sola | Las firmas compuestas son un área inmadura; SLH-DSA ya es una elección conservadora y no necesita combinarse |
+| X25519 pasa a X448 | Sube el componente clásico de unos 128 a unos 224 bits |
+| Combinador alineado con SP 800-227, ec. (15) | Textos cifrados y claves como entradas separadas, separador de dominio completo y al final, longitud delante de cada entrada |
+| Suites `0x04` y `0x05`; se retiran `0x02` y `0x03` | Un identificador no se redefine |
+| Nuevo `PROPIEDADES.md` | Fija qué se afirma, qué no, el orden y las codificaciones |
+| El handshake queda marcado como demostración | Es la parte sin analizar |
 
-El coste: la firma con SHAKE tarda unas tres veces más que con SHA-2
-(alrededor de 1,7 s frente a 0,65 s en la suite de nivel 3).
+Con estos cambios, ni el código propio ni los algoritmos elegidos, según
+sus especificaciones, usan SHA-2.
+
+### 0.2
+
+| Cambio | Motivo |
+|---|---|
+| SLH-DSA pasa de SHA-2 a SHAKE | Precaución tras los ataques de noviembre de 2026 a LMS y XMSS con SHA-2 |
+| Se añade Ed25519 a la firma | Revertido en 0.3 |
+| Suite nueva de nivel 5 | Es el nivel en el que convergen las guías nacionales |
 
 ## Qué verifican las pruebas
 
 Todas corren una vez por suite.
 
 - Las dos partes obtienen la misma clave y pueden hablar en ambos sentidos.
+- El combinador produce exactamente el hash de la disposición documentada.
+- La clave final depende de cada secreto, cada texto cifrado, cada clave
+  pública y la suite.
+- Mover un byte de una entrada a la vecina cambia el resultado.
 - Alterar cualquiera de los tres textos cifrados cambia la clave.
-- La clave final depende de cada uno de los tres secretos y de la suite.
-- Una firma con una sola de sus tres partes dañada se rechaza.
-- Una parte tomada de otro firmante no se puede insertar.
-- Claves y firmas de una suite no sirven en la otra.
+- Un punto X448 degenerado se rechaza.
+- La firma es la de SLH-DSA estándar bajo el contexto de la suite, y una
+  firma hecha con otro contexto se rechaza.
+- Firmas alteradas, de otra clave o de otra suite se rechazan.
+- El código propio no usa SHA-2, Curve25519 ni ML-DSA.
 - Un impostor sin la clave de identidad es rechazado.
 - Un intermediario que sustituye la clave efímera del cliente es detectado.
-- La suite retirada, una desconocida y una distinta de la configurada se
+- Las suites retiradas, una desconocida y una distinta de la configurada se
   rechazan, cada una con su propio error.
 - Registros alterados, repetidos o fuera de orden se rechazan.
-- Cada sesión produce claves distintas.
+- Las cifras y cadenas de `PROPIEDADES.md` coinciden con el código.
 
 Además se comprobó que las pruebas fallan cuando se quita cada protección
-del código (ignorar un secreto, no verificar una de las tres firmas, no
-atar la clave compuesta, aceptar la suite retirada, no comparar la suite).
+del código.
 
 ## Límites conocidos
 
-- **Sin demostración formal.** La propiedad buscada, que la clave resista
-  mientras resista al menos un componente, es la intención del diseño, no
-  un resultado demostrado. Lo mismo vale para el handshake.
+- **Sin demostración formal.** La que cita SP 800-227 para la ecuación (15)
+  cubre dos componentes KEM. Esta extensión a tres, con un componente
+  Diffie-Hellman, no tiene demostración propia.
+- **La identidad depende de un solo supuesto.** SLH-DSA descansa en la
+  familia SHA-3, igual que el combinador.
 - **Sin auditoría.** Ni este código ni la combinación han sido revisados
-  por criptógrafos.
+  formalmente por criptógrafos.
 - **Depende de bibliotecas de terceros.** La matemática viene de
-  `cryptography` y `pqcrypto`; su estado de auditoría no se verificó aquí.
-- **El componente clásico no sube de nivel.** X25519 y Ed25519 ofrecen unos
-  128 bits de seguridad clásica en las dos suites; el nivel 5 se refiere a
-  los componentes poscuánticos.
+  `cryptography` y `pqcrypto`. No se inspeccionó su código interno ni su
+  estado de auditoría.
+- **X448 no resiste a un computador cuántico.** Es el componente clásico.
 - **Retículos bajo estudio.** En noviembre de 2026 se publicó un algoritmo
-  cuántico teórico contra los retículos modulares de ML-KEM y ML-DSA. No es
-  práctico para estos parámetros, y este prototipo no lo analiza.
+  cuántico teórico contra los retículos modulares de ML-KEM. No es práctico
+  para estos parámetros, y este prototipo no lo analiza.
 - **HQC puede cambiar.** Se usa la versión que trae la biblioteca, que
-  puede diferir del estándar final.
+  puede diferir del estándar final (FIPS 207).
 - **Python.** No hay garantías de tiempo constante en la capa propia ni
   borrado de secretos en memoria.
 - **Sin certificados.** La clave de identidad del servidor se entrega a
-  mano; falta toda la infraestructura de autoridades certificadoras.
-- **Sin vectores de prueba.** Toda la generación de claves es aleatoria;
-  para una especificación hacen falta entradas y salidas fijas.
-- **Formato provisional.** Los mensajes no llevan fragmentación,
-  extensiones ni reanudación de sesión.
+  mano.
+- **Sin vectores de prueba.** Toda la generación de claves es aleatoria.
 
 ## Licencia
 

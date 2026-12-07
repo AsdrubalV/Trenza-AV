@@ -25,7 +25,7 @@ def main() -> None:
 
     t = time.perf_counter()
     bank_pk, bank_sk = sig.keygen(suite=suite)
-    print(f"Banco genera su identidad (firma triple)    {ms(t)}")
+    print(f"Banco genera su identidad (SLH-DSA)         {ms(t)}")
     print(f"  clave pública: {len(bank_pk):,} bytes\n")
 
     client = handshake.Client(server_identity=bank_pk, suite=suite)
@@ -72,7 +72,7 @@ def main() -> None:
         print(f"Mensaje alterado rechazado: {exc}")
 
     old = bytearray(handshake.Client(server_identity=bank_pk, suite=suite).hello())
-    old[1] = 0x01
+    old[1] = 0x02
     try:
         server.respond(bytes(old))
         print("Suite retirada: ACEPTADA (¡error!)")
@@ -85,7 +85,7 @@ def main() -> None:
         ("Clave pública KEM", "kem_public_key_size"),
         ("Texto cifrado KEM", "kem_ciphertext_size"),
         ("Clave pública firma", "sig_public_key_size"),
-        ("Firma triple", "sig_signature_size"),
+        ("Firma", "sig_signature_size"),
     )
     for label, attr in rows:
         values = "".join(f"{getattr(s, attr):>10,}" for s in suites.ALL)

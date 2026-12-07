@@ -4,16 +4,16 @@ Un identificador de suite no se reutiliza nunca. Cuando una suite cambia,
 recibe un identificador nuevo y el anterior pasa a RETIRED, de modo que dos
 implementaciones nunca interpretan el mismo byte de forma distinta.
 
-    0x01  retirada (versión 0.1): usaba SLH-DSA con SHA-2 y firma sin
-          componente clásico.
-    0x02  nivel 3: X25519 + ML-KEM-768 + HQC-192
-                   | Ed25519 + ML-DSA-65 + SLH-DSA-SHAKE-192s
-    0x03  nivel 5: X25519 + ML-KEM-1024 + HQC-256
-                   | Ed25519 + ML-DSA-87 + SLH-DSA-SHAKE-256s
+    0x01  retirada (versión 0.1): firma con el hash antiguo, sin X448.
+    0x02  retirada (versión 0.2): nivel 3 con curva de 255 bits y firma
+          compuesta.
+    0x03  retirada (versión 0.2): nivel 5 con curva de 255 bits y firma
+          compuesta.
+    0x04  nivel 3: X448 + ML-KEM-768 + HQC-192  |  SLH-DSA-SHAKE-192s
+    0x05  nivel 5: X448 + ML-KEM-1024 + HQC-256 |  SLH-DSA-SHAKE-256s
 
-En las dos suites el componente clásico (X25519, Ed25519) ofrece unos 128
-bits de seguridad clásica; el nivel indicado es el de los componentes
-poscuánticos.
+X448 ofrece unos 224 bits de seguridad clásica y ninguna resistencia
+cuántica; el nivel indicado es el de los componentes poscuánticos.
 """
 from __future__ import annotations
 
@@ -21,12 +21,13 @@ from dataclasses import dataclass
 from types import ModuleType
 
 from pqcrypto.kem import hqc_192, hqc_256, ml_kem_768, ml_kem_1024
-from pqcrypto.sign import ml_dsa_65, ml_dsa_87, slh_dsa_shake_192s, slh_dsa_shake_256s
+from pqcrypto.sign import slh_dsa_shake_192s, slh_dsa_shake_256s
 
-X25519_SIZE = 32
-ED25519_PUBLIC_KEY_SIZE = 32
-ED25519_SECRET_KEY_SIZE = 32
-ED25519_SIGNATURE_SIZE = 64
+X448_SIZE = 56
+
+# Combinador y función hash del acuerdo de clave (ver kem.py).
+KEM_COMBINER = "SP800-227-eq15"
+KEM_HASH = "SHA3-256"
 
 
 @dataclass(frozen=True)
@@ -37,92 +38,77 @@ class Suite:
     sig_name: str
     mlkem: ModuleType
     hqc: ModuleType
-    mldsa: ModuleType
     slh: ModuleType
-    mldsa_name: str
-    slh_name: str
 
     # --- acuerdo de clave ---
     @property
-    def kem_label(self) -> bytes:
-        return f"Trenza-KEM-v1/suite-{self.id:02x}/{self.kem_name}".encode()
+    def kem_domain_separator(self) -> bytes:
+        """Identifica el esquema compuesto completo, como pide SP 800-227:
+        componentes y su orden, parámetros, combinador y función hash."""
+        return (
+            f"Trenza-KEM-v2/suite-{self.id:02x}/{self.kem_name}"
+            f"/{KEM_COMBINER}/{KEM_HASH}"
+        ).encode()
 
     @property
     def kem_public_key_size(self) -> int:
-        return X25519_SIZE + self.mlkem.PUBLIC_KEY_SIZE + self.hqc.PUBLIC_KEY_SIZE
+        return X448_SIZE + self.mlkem.PUBLIC_KEY_SIZE + self.hqc.PUBLIC_KEY_SIZE
 
     @property
     def kem_ciphertext_size(self) -> int:
-        return X25519_SIZE + self.mlkem.CIPHERTEXT_SIZE + self.hqc.CIPHERTEXT_SIZE
+        return X448_SIZE + self.mlkem.CIPHERTEXT_SIZE + self.hqc.CIPHERTEXT_SIZE
 
     @property
     def kem_secret_key_size(self) -> int:
         # Incluye una copia de la clave pública: el combinador la necesita.
         return (
-            X25519_SIZE
+            X448_SIZE
             + self.mlkem.SECRET_KEY_SIZE
             + self.hqc.SECRET_KEY_SIZE
             + self.kem_public_key_size
         )
 
-    # --- firma ---
-    def sig_context(self, component: str) -> bytes:
-        return f"Trenza-Sig-v1/suite-{self.id:02x}/{component}".encode()
+    # --- firma: SLH-DSA sin modificar ---
+    @property
+    def sig_context(self) -> bytes:
+        """Cadena de contexto de FIPS 205 que separa estas firmas de las de
+        cualquier otro uso de la misma clave."""
+        return f"Trenza-Sig-v2/suite-{self.id:02x}/{self.sig_name}".encode()
 
     @property
     def sig_public_key_size(self) -> int:
-        return (
-            ED25519_PUBLIC_KEY_SIZE
-            + self.mldsa.PUBLIC_KEY_SIZE
-            + self.slh.PUBLIC_KEY_SIZE
-        )
+        return self.slh.PUBLIC_KEY_SIZE
 
     @property
     def sig_signature_size(self) -> int:
-        return (
-            ED25519_SIGNATURE_SIZE
-            + self.mldsa.SIGNATURE_SIZE
-            + self.slh.SIGNATURE_SIZE
-        )
+        return self.slh.SIGNATURE_SIZE
 
     @property
     def sig_secret_key_size(self) -> int:
-        # Incluye una copia de la clave pública para atar la firma a ella.
-        return (
-            ED25519_SECRET_KEY_SIZE
-            + self.mldsa.SECRET_KEY_SIZE
-            + self.slh.SECRET_KEY_SIZE
-            + self.sig_public_key_size
-        )
+        return self.slh.SECRET_KEY_SIZE
 
 
 LEVEL3 = Suite(
-    id=0x02,
+    id=0x04,
     level=3,
-    kem_name="X25519+ML-KEM-768+HQC-192",
-    sig_name="Ed25519+ML-DSA-65+SLH-DSA-SHAKE-192s",
+    kem_name="X448+ML-KEM-768+HQC-192",
+    sig_name="SLH-DSA-SHAKE-192s",
     mlkem=ml_kem_768,
     hqc=hqc_192,
-    mldsa=ml_dsa_65,
     slh=slh_dsa_shake_192s,
-    mldsa_name="ML-DSA-65",
-    slh_name="SLH-DSA-SHAKE-192s",
 )
 
 LEVEL5 = Suite(
-    id=0x03,
+    id=0x05,
     level=5,
-    kem_name="X25519+ML-KEM-1024+HQC-256",
-    sig_name="Ed25519+ML-DSA-87+SLH-DSA-SHAKE-256s",
+    kem_name="X448+ML-KEM-1024+HQC-256",
+    sig_name="SLH-DSA-SHAKE-256s",
     mlkem=ml_kem_1024,
     hqc=hqc_256,
-    mldsa=ml_dsa_87,
     slh=slh_dsa_shake_256s,
-    mldsa_name="ML-DSA-87",
-    slh_name="SLH-DSA-SHAKE-256s",
 )
 
 ALL = (LEVEL3, LEVEL5)
 BY_ID = {s.id: s for s in ALL}
-RETIRED = frozenset({0x01})
+RETIRED = frozenset({0x01, 0x02, 0x03})
 DEFAULT = LEVEL3

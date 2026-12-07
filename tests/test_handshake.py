@@ -55,7 +55,7 @@ def test_impostor_without_identity_key_is_rejected(bank, impostor, suite):
 def test_tampered_server_hello_is_rejected(bank, suite):
     client, server = _pair(bank, suite)
     hello = bytearray(server.respond(client.hello()))
-    hello[HELLO_HEADER + 40] ^= 0x01  # dentro del texto cifrado del KEM
+    hello[HELLO_HEADER + 100] ^= 0x01  # dentro del texto cifrado de ML-KEM
     with pytest.raises(handshake.HandshakeError):
         client.finish(bytes(hello))
 
@@ -79,10 +79,11 @@ def test_unknown_suite_is_rejected(bank, suite):
         server.respond(bytes(hello))
 
 
-def test_retired_suite_0x01_is_rejected(bank, suite):
+@pytest.mark.parametrize("retired", [0x01, 0x02, 0x03])
+def test_retired_suites_are_rejected(bank, suite, retired):
     client, server = _pair(bank, suite)
     hello = bytearray(client.hello())
-    hello[1] = 0x01
+    hello[1] = retired
     with pytest.raises(handshake.HandshakeError, match="retirada"):
         server.respond(bytes(hello))
 
