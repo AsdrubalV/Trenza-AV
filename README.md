@@ -1,4 +1,4 @@
-# Trenza-AV 0.4
+# Trenza-AV 0.5
 
 Prototipo de un acuerdo de clave híbrido que no depende de un solo problema
 matemático: combina curvas elípticas, retículos y códigos correctores, de
@@ -23,7 +23,7 @@ de todos.
 | Acordar la clave de sesión | X448 + ML-KEM + HQC, mezclados según NIST SP 800-227 |
 | Probar identidad | SLH-DSA (variante SHAKE), sin modificar |
 | Cifrar los datos | AES-256-GCM |
-| Mezclar y derivar claves | SHA3-256, HKDF, HMAC |
+| Mezclar y derivar claves | SHA3-256, SHA3-512, HKDF, HMAC |
 
 ## Suites
 
@@ -111,10 +111,19 @@ combinador como un secreto más, justo después de `K3`:
 K = SHA3-256( K1, K2, K3, PSK,  c1, c2, c3,  ek1, ek2, ek3,  domain_sep )
 ```
 
-No depende de ninguna matemática de clave pública. La intención es que la
-clave de sesión siga secreta aunque cayeran las tres familias, mientras la
-PSK no se filtre. Además, quien no conozca la PSK no puede completar el
-handshake aunque presente una firma válida.
+No depende de ninguna matemática de clave pública. Aporta dos propiedades,
+cada una en su propio modelo (formulación de Raymond Chang en pqc-forum;
+detalle en `PROPIEDADES.md`, sección 1.1):
+
+- **Establecimiento de clave.** Si cayeran las tres familias, lo que queda
+  no es seguridad de clave pública: es establecimiento de clave autenticado
+  bajo una clave precompartida. Solo vale si la PSK tiene entropía real, no
+  se reutiliza y se guarda bien. Es un cambio de modelo de amenaza, no un
+  refuerzo de la demostración del acuerdo de clave.
+- **Identidad.** El servidor queda autenticado por SLH-DSA y por una
+  confirmación de clave ligada a la PSK. Que un servidor con firma válida
+  pero sin la PSK no pueda terminar la sesión es una propiedad de esa
+  confirmación, no de la firma.
 
 Una suite con PSK no funciona sin ella, y una suite sin PSK rechaza que se
 le pase una.
@@ -139,6 +148,10 @@ Cliente                                              Servidor
    ------------------------------------------------------------>
                   canal AES-256-GCM en ambas direcciones
 ```
+
+El servidor firma la transcripción completa de lo intercambiado, no un
+resumen calculado antes. Las claves de sesión y las confirmaciones dependen
+de un resumen SHA3-512 de esa misma transcripción.
 
 Este protocolo no ha sido analizado y no se hace ninguna afirmación de
 seguridad sobre él. Existe para que la demo funcione de extremo a extremo.
@@ -179,6 +192,11 @@ mucho más rápido a cambio de firmas de mayor tamaño.
   combinan HQC, ML-KEM y una curva. Su grupo `HQCKEM256MLKEM1024X448` usa
   los mismos tres componentes que la suite `0x05` y pesa lo mismo: 8.861 y
   16.045 bytes. Concatena los secretos y delega la mezcla en TLS.
+- **draft-irtf-cfrg-hybrid-kems** (IRTF CFRG) define combinadores para un
+  KEM poscuántico y un componente tradicional. Usa la misma forma de
+  combinador, pero deja fuera de alcance los híbridos de más de dos
+  componentes y no trata claves precompartidas. Comparación punto por punto
+  en `PROPIEDADES.md`, sección 6.
 - **NIST SP 800-227** describe los combinadores aprobados para KEM
   compuestos; de ahí sale la forma del combinador.
 - **RFC 10024** define el híbrido de dos componentes X25519 + ML-KEM.
@@ -186,6 +204,21 @@ mucho más rápido a cambio de firmas de mayor tamaño.
 - **Chempat** propone un combinador genérico en el IETF.
 
 ## Cambios
+
+### 0.5
+
+Recoge la segunda ronda de la revisión en pqc-forum. Las suites y el
+combinador no cambian; el handshake de demostración sí, y deja de ser
+compatible con el de la 0.4.
+
+| Cambio | Motivo |
+|---|---|
+| El servidor firma la transcripción completa en lugar de un resumen de 32 bytes | Un resumen de 256 bits limitaba la firma a 128 bits de resistencia a colisiones, por debajo de los niveles 3 y 5 |
+| El resumen de la transcripción que entra en las claves y confirmaciones pasa de SHA3-256 a SHA3-512 | La misma razón |
+| Byte de versión del handshake `0x02`; el `0x01` se rechaza | Un formato que cambia no conserva su identificador |
+| Las dos propiedades de las suites con PSK, cada una con su modelo | Formulación de Raymond Chang |
+| Tabla de qué propiedad del hash usa cada parte | Que un resultado contra Keccak tenga un alcance definido |
+| Comparación con `draft-irtf-cfrg-hybrid-kems` | No se había revisado |
 
 ### 0.4
 
@@ -239,6 +272,12 @@ Todas corren una vez por suite.
 - Firmas alteradas, de otra clave o de otra suite se rechazan.
 - El código propio no usa SHA-2, Curve25519 ni ML-DSA.
 - Un impostor sin la clave de identidad es rechazado.
+- La firma del servidor verifica contra la transcripción completa y no
+  contra un resumen de ella.
+- La confirmación del servidor coincide con un cálculo independiente del
+  calendario de claves documentado.
+- La versión anterior del handshake se rechaza.
+- Ningún separador de dominio es sufijo de otro.
 - Un intermediario que sustituye la clave efímera del cliente es detectado.
 - Las suites retiradas, una desconocida y una distinta de la configurada se
   rechazan, cada una con su propio error.
@@ -257,7 +296,13 @@ del código.
   que los esquemas con claves precompartidas son más complejos. Tampoco
   hay mecanismo para identificar ni rotar las PSK.
 - **La identidad depende de un solo supuesto.** SLH-DSA descansa en la
-  familia SHA-3, igual que el combinador.
+  familia SHA-3, igual que el combinador. ML-KEM y HQC también la usan por
+  dentro. `PROPIEDADES.md`, sección 2.1, detalla qué propiedad usa cada
+  parte.
+- **Claves de los componentes generadas por separado.** El borrador del
+  CFRG pide por defecto una sola semilla; hacerlo por separado deja una
+  ligadura más débil.
+- **Ligadura de 128 bits en el nivel 5.** El combinador produce 256 bits.
 - **Sin auditoría.** Ni este código ni la combinación han sido revisados
   formalmente por criptógrafos.
 - **Depende de bibliotecas de terceros.** La matemática viene de

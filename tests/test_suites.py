@@ -74,3 +74,12 @@ def test_source_uses_no_sha2_or_255_bit_curve_primitives():
             if forbidden.search(cleaned):
                 offenders.append(f"{path.name}:{number}: {line.strip()}")
     assert not offenders, "\n".join(offenders)
+
+
+def test_domain_separators_are_suffix_free():
+    """Ningún separador de dominio es sufijo de otro (va al final de la entrada)."""
+    separators = [s.kem_domain_separator for s in suites.ALL]
+    for a in separators:
+        for b in separators:
+            if a is not b:
+                assert not a.endswith(b)

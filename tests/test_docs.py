@@ -50,3 +50,32 @@ def test_document_states_the_psk_rules(text):
 def test_document_lists_every_retired_suite(text):
     for retired in ("0x01", "0x02", "0x03"):
         assert retired in text
+
+
+def test_document_states_what_the_handshake_signs(text):
+    assert f"El byte de versión es `0x{handshake.VERSION:02x}`" in text
+    assert "Trenza-HS-v2" in text
+    assert "transcripción completa" in text
+    assert "SHA3-512" in text
+
+
+def test_document_states_the_psk_properties_with_their_model(text):
+    assert "Raymond Chang" in text
+    assert "establecimiento de clave autenticado bajo una clave precompartida" in text
+    assert "confirmación de clave" in text
+    assert "cambio de modelo de amenaza" in text
+
+
+def test_document_states_the_hash_property_each_use_relies_on(text):
+    for phrase in (
+        "oráculo aleatorio",
+        "resistencia a colisiones",
+        "segunda preimagen",
+        "cambio de suite",
+    ):
+        assert phrase in text, f"falta «{phrase}»"
+
+
+def test_document_compares_with_the_cfrg_hybrid_kems_draft(text):
+    assert "draft-irtf-cfrg-hybrid-kems" in text
+    assert "más de dos componentes" in text

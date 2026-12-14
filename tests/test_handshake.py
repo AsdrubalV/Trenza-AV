@@ -132,3 +132,101 @@ def test_truncated_messages_are_rejected(bank, suite, psk):
     server_hello = server.respond(client.hello())
     with pytest.raises(handshake.HandshakeError):
         client.finish(server_hello[:-1])
+
+
+# --- Qué firma el servidor y de qué dependen las claves (0.5) ---------------
+
+
+def _lp(data):
+    return len(data).to_bytes(4, "big") + data
+
+
+def _manual_hello(suite):
+    """Un ClientHello construido a mano, para conservar la clave secreta KEM."""
+    import os
+
+    kem_pk, kem_sk = kem.keygen(suite=suite)
+    hello = bytes([handshake.VERSION, suite.id]) + os.urandom(32) + kem_pk
+    return hello, kem_sk
+
+
+def _split(server_hello, suite):
+    core_end = HELLO_HEADER + suite.kem_ciphertext_size
+    return (
+        server_hello[:core_end],
+        server_hello[core_end : core_end + 32],
+        server_hello[core_end + 32 :],
+    )
+
+
+def _transcript(client_hello, core, identity_pk):
+    return b"".join(
+        _lp(part) for part in (b"Trenza-HS-v2", client_hello, core, identity_pk)
+    )
+
+
+def test_signature_covers_the_full_transcript(bank, suite, psk):
+    """La firma se verifica contra la transcripción entera, sin resumen previo."""
+    from trenza import sig
+
+    pk, sk = bank
+    server = handshake.Server(pk, sk, suite=suite, psk=psk)
+    hello, _ = _manual_hello(suite)
+    core, _, signature = _split(server.respond(hello), suite)
+    sig.verify(pk, _transcript(hello, core, pk), signature, suite=suite)
+
+
+@pytest.mark.parametrize("digest", ["sha3_256", "sha3_512"])
+def test_signature_is_not_over_a_precomputed_digest(bank, suite, psk, digest):
+    """Firmar un resumen limita la firma a la resistencia a colisiones del resumen."""
+    import hashlib
+
+    from trenza import sig
+
+    pk, sk = bank
+    server = handshake.Server(pk, sk, suite=suite, psk=psk)
+    hello, _ = _manual_hello(suite)
+    core, _, signature = _split(server.respond(hello), suite)
+    for label in (b"Trenza-HS-v1", b"Trenza-HS-v2"):
+        transcript = b"".join(_lp(p) for p in (label, hello, core, pk))
+        with pytest.raises(sig.InvalidSignature):
+            sig.verify(
+                pk, hashlib.new(digest, transcript).digest(), signature, suite=suite
+            )
+
+
+def test_key_schedule_binds_a_512_bit_transcript_digest(bank, suite, psk):
+    """La confirmación del servidor se recalcula aquí de forma independiente."""
+    import hashlib
+    import hmac
+
+    from cryptography.hazmat.primitives import hashes
+    from cryptography.hazmat.primitives.kdf.hkdf import HKDF
+
+    pk, sk = bank
+    server = handshake.Server(pk, sk, suite=suite, psk=psk)
+    hello, kem_sk = _manual_hello(suite)
+    core, tag, _ = _split(server.respond(hello), suite)
+    shared = kem.decaps(kem_sk, core[HELLO_HEADER:], suite=suite, psk=psk)
+
+    digest = hashlib.sha3_512(_transcript(hello, core, pk)).digest()
+    confirm_key = HKDF(
+        algorithm=hashes.SHA3_256(),
+        length=32,
+        salt=digest,
+        info=b"Trenza-HS-v2 server confirm",
+    ).derive(shared)
+    expected = hmac.new(confirm_key, b"server" + digest, hashlib.sha3_256).digest()
+    assert tag == expected
+
+
+def test_handshake_version_byte_is_2():
+    assert handshake.VERSION == 0x02
+
+
+def test_previous_handshake_version_is_rejected(bank, suite, psk):
+    client, server = _pair(bank, suite, psk)
+    hello = bytearray(client.hello())
+    hello[0] = 0x01
+    with pytest.raises(handshake.HandshakeError, match="versión"):
+        server.respond(bytes(hello))

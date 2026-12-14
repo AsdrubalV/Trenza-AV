@@ -13,7 +13,12 @@ Tres mensajes:
     3. ClientFinished  confirmación
 
 - La clave KEM del cliente es efímera: nueva en cada sesión.
-- La firma cubre todo lo intercambiado, incluida la suite.
+- La firma cubre todo lo intercambiado, incluida la suite. Se firma la
+  transcripción completa, no un resumen calculado antes: firmar un resumen
+  de 32 bytes limitaría la firma a la resistencia a colisiones de ese
+  resumen (128 bits), por debajo de los niveles 3 y 5.
+- Las claves de sesión y las confirmaciones dependen de un resumen SHA3-512
+  de la misma transcripción.
 - Cada extremo se configura con UNA suite y rechaza cualquier otra; no hay
   negociación.
 - El cliente ya debe conocer la clave de identidad del servidor (aquí se
@@ -35,9 +40,9 @@ from . import kem, sig, suites
 from .channel import Channel
 from .suites import DEFAULT, Suite
 
-VERSION = 0x01
+VERSION = 0x02
 
-_LABEL = b"Trenza-HS-v1"
+_LABEL = b"Trenza-HS-v2"
 _RANDOM = 32
 _TAG = 32
 _HEADER = 2 + _RANDOM
@@ -62,10 +67,15 @@ def _lp(data: bytes) -> bytes:
 
 
 def _transcript(client_hello: bytes, server_core: bytes, identity: bytes) -> bytes:
-    h = hashlib.sha3_256()
-    for part in (_LABEL, client_hello, server_core, identity):
-        h.update(_lp(part))
-    return h.digest()
+    """Transcripción completa. Es el mensaje que firma el servidor."""
+    return b"".join(
+        _lp(part) for part in (_LABEL, client_hello, server_core, identity)
+    )
+
+
+def _digest(data: bytes) -> bytes:
+    """Resumen de 512 bits para el calendario de claves y las confirmaciones."""
+    return hashlib.sha3_512(data).digest()
 
 
 def _derive(shared: bytes, transcript: bytes, label: bytes) -> bytes:
@@ -159,11 +169,12 @@ class Client:
         finally:
             self._kem_sk = None  # la clave efímera se usa una sola vez
 
-        keys = _Keys(shared, transcript)
-        if not hmac.compare_digest(tag, _mac(keys.confirm_s, b"server", transcript)):
+        bound = _digest(transcript)
+        keys = _Keys(shared, bound)
+        if not hmac.compare_digest(tag, _mac(keys.confirm_s, b"server", bound)):
             raise HandshakeError("el servidor no confirmó la clave de sesión")
 
-        final = hashlib.sha3_256(transcript + tag + signature).digest()
+        final = _digest(bound + tag + signature)
         finished = _mac(keys.confirm_c, b"client", final)
         return finished, Channel(send_key=keys.c2s, recv_key=keys.s2c)
 
@@ -206,9 +217,10 @@ class Server:
         core = bytes([VERSION, suite.id]) + os.urandom(_RANDOM) + ct
         transcript = _transcript(client_hello, core, self._pk)
         signature = sig.sign(self._sk, transcript, suite=suite)
-        self._keys = _Keys(shared, transcript)
-        tag = _mac(self._keys.confirm_s, b"server", transcript)
-        self._final = hashlib.sha3_256(transcript + tag + signature).digest()
+        bound = _digest(transcript)
+        self._keys = _Keys(shared, bound)
+        tag = _mac(self._keys.confirm_s, b"server", bound)
+        self._final = _digest(bound + tag + signature)
         return core + tag + signature
 
     def complete(self, client_finished: bytes) -> Channel:
