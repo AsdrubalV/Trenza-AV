@@ -79,3 +79,92 @@ def test_document_states_the_hash_property_each_use_relies_on(text):
 def test_document_compares_with_the_cfrg_hybrid_kems_draft(text):
     assert "draft-irtf-cfrg-hybrid-kems" in text
     assert "más de dos componentes" in text
+
+
+# --- Especificación en inglés (SPEC.md) y README ----------------------------
+
+ROOT = DOC.parent
+
+
+def _en(value: int) -> str:
+    return f"{value:,}"
+
+
+@pytest.fixture(scope="module")
+def spec():
+    return (ROOT / "SPEC.md").read_text(encoding="utf-8")
+
+
+@pytest.fixture(scope="module")
+def readme():
+    return (ROOT / "README.md").read_text(encoding="utf-8")
+
+
+def test_spec_states_exact_domain_separator_and_context(spec, suite):
+    assert suite.kem_domain_separator.decode() in spec
+    assert suite.sig_context.decode() in spec
+
+
+def test_spec_sizes_match_the_code(spec, suite):
+    for value in (
+        suite.kem_public_key_size,
+        suite.kem_ciphertext_size,
+        suite.kem_secret_key_size,
+        suite.mlkem.PUBLIC_KEY_SIZE,
+        suite.mlkem.CIPHERTEXT_SIZE,
+        suite.hqc.PUBLIC_KEY_SIZE,
+        suite.hqc.CIPHERTEXT_SIZE,
+        suite.sig_public_key_size,
+        suite.sig_signature_size,
+    ):
+        assert _en(value) in spec, f"missing {_en(value)} (suite 0x{suite.id:02x})"
+
+
+def test_spec_states_the_frozen_version_and_the_handshake_status(spec):
+    from trenza import __version__
+
+    assert __version__ in spec
+    assert "demonstration only" in spec.lower()
+    assert f"0x{handshake.VERSION:02x}" in spec
+    for retired in ("0x01", "0x02", "0x03"):
+        assert retired in spec
+
+
+def test_spec_states_the_two_part_security_claim(spec):
+    for phrase in (
+        "Claim C",
+        "Claim Q",
+        "split-key PRF",
+        "random oracle",
+        "IND-CCA",
+        "Not claimed",
+    ):
+        assert phrase in spec, f"missing «{phrase}»"
+
+
+def test_spec_lists_the_open_issues(spec):
+    for phrase in ("Kirtchakov", "backbone-hqc", "generated separately", "FIPS 207"):
+        assert phrase in spec, f"missing «{phrase}»"
+
+
+def test_spec_carries_the_test_vector_outputs(spec):
+    import json
+
+    vectors = json.loads((ROOT / "vectors" / "combiner.json").read_text())["vectors"]
+    assert "vectors/combiner.json" in spec
+    for vector in vectors:
+        assert vector["K"] in spec, vector["suite_hex"]
+
+
+def test_readme_is_in_english_and_points_to_the_spec(readme):
+    from trenza import __version__
+
+    assert __version__ in readme
+    assert "SPEC.md" in readme and "README.es.md" in readme
+    assert "research prototype" in readme.lower()
+
+
+def test_spanish_readme_is_kept(readme):
+    spanish = (ROOT / "README.es.md").read_text(encoding="utf-8")
+    assert "prototipo de investigación" in spanish.lower()
+    assert "SPEC.md" in spanish

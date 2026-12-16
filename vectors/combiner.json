@@ -1,0 +1,309 @@
+{
+  "description": "Trenza-AV combiner test vectors. K = SHA3-256 over the inputs in input_order, each one prefixed by its length as 4 big-endian bytes. Every input is SHAKE256(label) truncated to 'length' bytes. The inputs are synthetic, not valid keys or ciphertexts.",
+  "generated_by": "tools/make_vectors.py",
+  "trenza_version": "0.5.1",
+  "vectors": [
+    {
+      "suite": 4,
+      "suite_hex": "0x04",
+      "components": "X448+ML-KEM-768+HQC-192",
+      "domain_separator": "Trenza-KEM-v2/suite-04/X448+ML-KEM-768+HQC-192/SP800-227-eq15/SHA3-256",
+      "input_order": [
+        "K1",
+        "K2",
+        "K3",
+        "c1",
+        "c2",
+        "c3",
+        "ek1",
+        "ek2",
+        "ek3",
+        "domain_separator"
+      ],
+      "inputs": {
+        "K1": {
+          "label": "Trenza-AV test vector/suite-04/K1",
+          "length": 56,
+          "sha3_256": "1fb9372b65e3405f436aae9adb33913788655e4a9cb9d7fd1937851dc08330c5",
+          "hex": "8f01e2414c42a25409dedaddd1fdaea9de6f554afaf6158bfbf0e56328a5a969354085ddc954a513d2eaeb8e6376491b72fa20e536bbfe98"
+        },
+        "K2": {
+          "label": "Trenza-AV test vector/suite-04/K2",
+          "length": 32,
+          "sha3_256": "62e6a85cdc6fd3db8e88cad3672b43a32be2c17b6df134e6c242c14a6acd58e5",
+          "hex": "01b8dd05bd62f7d1feaccb87a8c24a0b4e750eddc98bf525af8772bbe0d322ce"
+        },
+        "K3": {
+          "label": "Trenza-AV test vector/suite-04/K3",
+          "length": 32,
+          "sha3_256": "c0a0d2ceafb558c41e89f1c39bd03278bdd627e54bb1a6b6eb022c075275f2b4",
+          "hex": "e7cb253f4f09fa453fac7e92c0a0427e1e9dc38b1e7f31ad91154c6042510699"
+        },
+        "c1": {
+          "label": "Trenza-AV test vector/suite-04/c1",
+          "length": 56,
+          "sha3_256": "408a4f83e01100190ebcc94cbf36b564e0988afc94c1211574d669f5aaa9c801",
+          "hex": "6fd6857ad664ec0b5a09c255f06da100ec651db52c553316199ce26991687ba6aaf867868fb2bd664c0d4bbe74f1c1fba4a24b1bf20bba02"
+        },
+        "c2": {
+          "label": "Trenza-AV test vector/suite-04/c2",
+          "length": 1088,
+          "sha3_256": "0ab3a1baa96cd2d57450e340f407b895b04a346e03ba0676d701c35f64a6f342"
+        },
+        "c3": {
+          "label": "Trenza-AV test vector/suite-04/c3",
+          "length": 8978,
+          "sha3_256": "b133d796e9985f027e69ffbb6429c4dd193658c7600d72708b217750a302b464"
+        },
+        "ek1": {
+          "label": "Trenza-AV test vector/suite-04/ek1",
+          "length": 56,
+          "sha3_256": "b29d904c3e45581df398c63fe07a06b4f8c31e199db6decc65d6125a18fba908",
+          "hex": "a657baaa73ee6baf7b879bc77d54a6a5c7afcc02b84678d1795dfb8475a879eac10cf5368aff10d295307b3c44250868492196a739fccc65"
+        },
+        "ek2": {
+          "label": "Trenza-AV test vector/suite-04/ek2",
+          "length": 1184,
+          "sha3_256": "2da4e4f661a128f46144e1e84f1716b4d7ba8fb7a346e0833e55934b7c726ede"
+        },
+        "ek3": {
+          "label": "Trenza-AV test vector/suite-04/ek3",
+          "length": 4514,
+          "sha3_256": "776a5954031c788c2a8211bc911802e6a9301f59211d63e00948f6ef8331a394"
+        }
+      },
+      "combiner_input_length": 16106,
+      "K": "fd9350905f52d28cc941a3c623ff932397e2f7dd0d76173765052711de889bd5"
+    },
+    {
+      "suite": 5,
+      "suite_hex": "0x05",
+      "components": "X448+ML-KEM-1024+HQC-256",
+      "domain_separator": "Trenza-KEM-v2/suite-05/X448+ML-KEM-1024+HQC-256/SP800-227-eq15/SHA3-256",
+      "input_order": [
+        "K1",
+        "K2",
+        "K3",
+        "c1",
+        "c2",
+        "c3",
+        "ek1",
+        "ek2",
+        "ek3",
+        "domain_separator"
+      ],
+      "inputs": {
+        "K1": {
+          "label": "Trenza-AV test vector/suite-05/K1",
+          "length": 56,
+          "sha3_256": "8478e3d2d2772208ccd417be9861a5dfa5b9ac019d9762ad1ae23e18e2b7f159",
+          "hex": "5a78f5b2957ff85f539dad3fd1bb6dca02642552bdf5b871530537d19bc06b0f25e2902fb8836f05ca826cc19515eeb45b91cca6be457047"
+        },
+        "K2": {
+          "label": "Trenza-AV test vector/suite-05/K2",
+          "length": 32,
+          "sha3_256": "3aa7eee6f6b16d590ee1cec904c6d46970da598e58b69feb7e63e52d1fc91732",
+          "hex": "15b2a5ca813d6682f77f9ca9455e04029fc7ce009cd93b0fed47d3393e8afcae"
+        },
+        "K3": {
+          "label": "Trenza-AV test vector/suite-05/K3",
+          "length": 32,
+          "sha3_256": "25bf35d8998009e74cf165ad8409b4c0bfea96b74019c06bbe1665535772acc1",
+          "hex": "fcbdc673a324efaf762b821e36a9334104916dccb5dff5845eae98677d80f3bb"
+        },
+        "c1": {
+          "label": "Trenza-AV test vector/suite-05/c1",
+          "length": 56,
+          "sha3_256": "32cc037c60e94071670895f0447b437395118aea33f4368c33a2525ae78114bb",
+          "hex": "dced72ae3a3436bc9fd4fd82c815b2e28bbbed109009f4a4be2154a4d5026bdcfffcde4c350e5e73f2f27e1a36c4f311cf5867fc9351e28a"
+        },
+        "c2": {
+          "label": "Trenza-AV test vector/suite-05/c2",
+          "length": 1568,
+          "sha3_256": "a5556aebf5678579c917c93a11b65d30c139da50beda1408284248f6d1c1119a"
+        },
+        "c3": {
+          "label": "Trenza-AV test vector/suite-05/c3",
+          "length": 14421,
+          "sha3_256": "e7e3f88b97d56cb20157888e5234f1f5a2ec1f39e28658ab4381ae30da0cd8fb"
+        },
+        "ek1": {
+          "label": "Trenza-AV test vector/suite-05/ek1",
+          "length": 56,
+          "sha3_256": "839dbf77ad1fef4e12b9b6a7286654814e5e047fd1c63da2701db3423f1c7947",
+          "hex": "e88958b92aa7845f1b9174abe6b4e845de72622561171a212bd434f10a43c0a2199d5a6b535ee90dd9ac6fe65475a8f2b1a339b6b7ed8988"
+        },
+        "ek2": {
+          "label": "Trenza-AV test vector/suite-05/ek2",
+          "length": 1568,
+          "sha3_256": "8b5d104458775026f53ee09bbc754ae35a342dac9b3d8fb4288ba3112b8231cc"
+        },
+        "ek3": {
+          "label": "Trenza-AV test vector/suite-05/ek3",
+          "length": 7237,
+          "sha3_256": "cd7dd0c87dbed6bfd9d37ca4c7440ecae476e31d5e09bacf5631bfc81f0bcb05"
+        }
+      },
+      "combiner_input_length": 25137,
+      "K": "b32a81a42172bb0a361c46e3e6c98634e2302ba234ab074d9839c260358bf1e9"
+    },
+    {
+      "suite": 6,
+      "suite_hex": "0x06",
+      "components": "X448+ML-KEM-768+HQC-192+PSK",
+      "domain_separator": "Trenza-KEM-v2/suite-06/X448+ML-KEM-768+HQC-192+PSK/SP800-227-eq15/SHA3-256",
+      "input_order": [
+        "K1",
+        "K2",
+        "K3",
+        "PSK",
+        "c1",
+        "c2",
+        "c3",
+        "ek1",
+        "ek2",
+        "ek3",
+        "domain_separator"
+      ],
+      "inputs": {
+        "K1": {
+          "label": "Trenza-AV test vector/suite-06/K1",
+          "length": 56,
+          "sha3_256": "1fe881dc788b00534063c85daeceaf77fdd5005a0729003888f014995670114b",
+          "hex": "02fe0c1c1d89317edfa832c3ec2ea723d759652ceaf2a6aefaa036fb39f843e653092c2f672532821ba23d6f7a7e491e4c8c90e45c554f8b"
+        },
+        "K2": {
+          "label": "Trenza-AV test vector/suite-06/K2",
+          "length": 32,
+          "sha3_256": "6797907bc9d4052f222ba9c6c5b7e5757fbbc486dc3eccf2ffabbc91524d1f84",
+          "hex": "432e48865c30d7b241d3f40c18db100befb3ab0c92fa944b86d461a5ebaa563f"
+        },
+        "K3": {
+          "label": "Trenza-AV test vector/suite-06/K3",
+          "length": 32,
+          "sha3_256": "0f10ec23e863627e10481264b9e65f2474a8751ce8b2c6a50b5a45a87845f74e",
+          "hex": "f8beb20f915ca646528ea4cc00db2d6c50ce44f3ff4fb091a57ecddc49c3a744"
+        },
+        "PSK": {
+          "label": "Trenza-AV test vector/suite-06/PSK",
+          "length": 32,
+          "sha3_256": "83628214bb98a8cd6b4ef9a7ec5fc0d4fce484d7ddbf8e988276875201c8bdbf",
+          "hex": "6f3ee0c427ce6d40a39aa78cf090cf06600130f4cbcbb6ccc639d23e890a8d23"
+        },
+        "c1": {
+          "label": "Trenza-AV test vector/suite-06/c1",
+          "length": 56,
+          "sha3_256": "8bd6944d5cffba2c9b889840abf7a2b6211b634dd3bb64bd649a1da7eb1e778b",
+          "hex": "1c78691d5059bf5865be0b09582a7217dd7d6a0ad72d9357a2ca977fe32f24f4b1c42be5f300f60a1db042309d5b6c5830db05e991f195d0"
+        },
+        "c2": {
+          "label": "Trenza-AV test vector/suite-06/c2",
+          "length": 1088,
+          "sha3_256": "16051ba6602d045e07e69c4326aabd9deb250b4558a75f0b6c96c1ca66815380"
+        },
+        "c3": {
+          "label": "Trenza-AV test vector/suite-06/c3",
+          "length": 8978,
+          "sha3_256": "e8ab4cfcb2814947507ad4f52a5b75f325b8b95bc4dcbaed7ea36c4af5474c5c"
+        },
+        "ek1": {
+          "label": "Trenza-AV test vector/suite-06/ek1",
+          "length": 56,
+          "sha3_256": "cff808766aa63aa8911ac72d4b2ba892852666b81bb1313a40fa960882b46f8a",
+          "hex": "d44524b7450057a2ac852bdaf64ba34aeb06bba71a3572f9648260484458a82173527aa7bacc18bda360a6a8f7462687213804ec892b4253"
+        },
+        "ek2": {
+          "label": "Trenza-AV test vector/suite-06/ek2",
+          "length": 1184,
+          "sha3_256": "15b7a771d8251ee85aec5dcd12fe1fa47d24afdf8b8d1095781ef76d1f25ad34"
+        },
+        "ek3": {
+          "label": "Trenza-AV test vector/suite-06/ek3",
+          "length": 4514,
+          "sha3_256": "06869f76acea6c38a24c46b0d95fcf078ec0dbdea7c6b47bad42bc2823f442f8"
+        }
+      },
+      "combiner_input_length": 16146,
+      "K": "48df2084befcd0cad60460a666ac3064d9cd4dfa1bef732d32a1c2744ead0207"
+    },
+    {
+      "suite": 7,
+      "suite_hex": "0x07",
+      "components": "X448+ML-KEM-1024+HQC-256+PSK",
+      "domain_separator": "Trenza-KEM-v2/suite-07/X448+ML-KEM-1024+HQC-256+PSK/SP800-227-eq15/SHA3-256",
+      "input_order": [
+        "K1",
+        "K2",
+        "K3",
+        "PSK",
+        "c1",
+        "c2",
+        "c3",
+        "ek1",
+        "ek2",
+        "ek3",
+        "domain_separator"
+      ],
+      "inputs": {
+        "K1": {
+          "label": "Trenza-AV test vector/suite-07/K1",
+          "length": 56,
+          "sha3_256": "7e91727ebdb0d12d5f157caa1b26263feab7f58f934efdf17091bbbcf336c52f",
+          "hex": "70cfb6dc4b41dbd91a154996359def1d41881872c75783c04b68abfe02d29250fb1a67b1d9868cac6f3281a64ac668829598d680e47a0fa2"
+        },
+        "K2": {
+          "label": "Trenza-AV test vector/suite-07/K2",
+          "length": 32,
+          "sha3_256": "63e0188418eafbfb9918d3aa6455bd0f51d2c29fb9b7493591b9caf02e2b03d3",
+          "hex": "1b3853783f96e375a3c709bee21d64da29cee9e1797f2b5054d57d68a03aa44e"
+        },
+        "K3": {
+          "label": "Trenza-AV test vector/suite-07/K3",
+          "length": 32,
+          "sha3_256": "c0ff7b4582d8396399a987510d29466cee7903c423b128f25c3f96f2f4804573",
+          "hex": "5a084c72bf37cf7b8304fa9cca1b43c7f90a18f5432348c6bf1b02574ec6100a"
+        },
+        "PSK": {
+          "label": "Trenza-AV test vector/suite-07/PSK",
+          "length": 32,
+          "sha3_256": "b588228aa6ea317dfd1b11387ec41848efb5f73777395b6b1382c9745c9cc681",
+          "hex": "9880abb3f89f86ba75fcf668754210c417e7e799a859a3013092c6e09c0532bc"
+        },
+        "c1": {
+          "label": "Trenza-AV test vector/suite-07/c1",
+          "length": 56,
+          "sha3_256": "6cebe66b602d48df29fb82e845aee1f59556c62725b00a214faa6f5acea31576",
+          "hex": "4a88c02914fe1d6a3f182e068046e9864e649e15114979459757f5cde9384742270e5b6fd95ed2e4c59d63fe377d39860a377df97d9ac853"
+        },
+        "c2": {
+          "label": "Trenza-AV test vector/suite-07/c2",
+          "length": 1568,
+          "sha3_256": "b7890748e692647234b2cc1df9c4a37eb1fad3c2c6f628dac95ba668e2a1b060"
+        },
+        "c3": {
+          "label": "Trenza-AV test vector/suite-07/c3",
+          "length": 14421,
+          "sha3_256": "6b6e391db3078a48b07a1c23d2ee90ed63e2ebfb7a7e5b45f79c8318397a9cf1"
+        },
+        "ek1": {
+          "label": "Trenza-AV test vector/suite-07/ek1",
+          "length": 56,
+          "sha3_256": "f46c511c460ee4f2711a2716fc4dc45c258f075188de5d9e45d14209ae9344cb",
+          "hex": "d9cfc1616543a5fe0161788af0ac332b40ee3c7902c30f9151b27df9210317d7775792c191ae58de0d9d95c6c25eb2ef3f3272f4113057ad"
+        },
+        "ek2": {
+          "label": "Trenza-AV test vector/suite-07/ek2",
+          "length": 1568,
+          "sha3_256": "2f5460c2c9eff55e8f83e8efe620fb2d884e9cd419d981d7b79e296a05d2df2d"
+        },
+        "ek3": {
+          "label": "Trenza-AV test vector/suite-07/ek3",
+          "length": 7237,
+          "sha3_256": "68bcd48f4b46127a0fd53ef591d4a52039c071ad67cd318c91de0058d15154ae"
+        }
+      },
+      "combiner_input_length": 25177,
+      "K": "6a3c658fbc7265eb5593d29a9e37ae6db852ef53f6e0b75259edfaaad26ff5b9"
+    }
+  ]
+}

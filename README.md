@@ -1,327 +1,241 @@
-# Trenza-AV 0.5
+# Trenza-AV 0.5.1
 
-Prototipo de un acuerdo de clave híbrido que no depende de un solo problema
-matemático: combina curvas elípticas, retículos y códigos correctores, de
-modo que un atacante tenga que romper los tres.
+A prototype of hybrid key agreement that does not depend on a single
+mathematical problem. It combines elliptic curves, lattices and
+error-correcting codes, so that an attacker has to break all three.
 
-Autor: Asdrubal Vargas. Diseñado con asistencia de Claude (Anthropic).
+Author: Asdrubal Vargas. Designed with assistance from Claude (Anthropic).
 
-> **Estado: prototipo de investigación.** No está auditado, no tiene
-> demostración formal de seguridad y no debe proteger datos reales.
+> **Status: research prototype.** It has no audit and no formal security
+> proof, and it must not protect real data.
 
-Qué se afirma, qué no, y el formato exacto de cada dato: ver
-[`PROPIEDADES.md`](PROPIEDADES.md).
+- [`SPEC.md`](SPEC.md): the frozen construction, byte by byte, with the exact
+  security claims and the open issues. Start here.
+- [`vectors/combiner.json`](vectors/combiner.json): test vectors.
+- [`PROPIEDADES.md`](PROPIEDADES.md): the longer rationale, in Spanish.
+- [`README.es.md`](README.es.md): this page in Spanish.
 
-## Qué hace
+## What it does
 
-Cumple el papel que RSA tiene en HTTPS: dos partes que no se conocen
-verifican la identidad del servidor y acuerdan una clave secreta a la vista
-de todos.
+It plays the role RSA has in HTTPS: two parties that do not know each other
+verify the identity of the server and agree on a secret key in plain sight.
 
-| Función | Algoritmos |
+| Function | Algorithms |
 |---|---|
-| Acordar la clave de sesión | X448 + ML-KEM + HQC, mezclados según NIST SP 800-227 |
-| Probar identidad | SLH-DSA (variante SHAKE), sin modificar |
-| Cifrar los datos | AES-256-GCM |
-| Mezclar y derivar claves | SHA3-256, SHA3-512, HKDF, HMAC |
+| Agree on the session key | X448 + ML-KEM + HQC, combined as in NIST SP 800-227 |
+| Prove identity | SLH-DSA (SHAKE variant), unmodified |
+| Encrypt the data | AES-256-GCM |
+| Combine and derive keys | SHA3-256, SHA3-512, HKDF, HMAC |
 
 ## Suites
 
-Una suite es un conjunto fijo de algoritmos, identificado por un byte.
+A suite is a fixed set of algorithms identified by one byte.
 
-| Suite | Nivel | Acuerdo de clave | Firma |
+| Suite | Level | Key agreement | Signature |
 |---|---|---|---|
 | `0x04` | 3 | X448 + ML-KEM-768 + HQC-192 | SLH-DSA-SHAKE-192s |
 | `0x05` | 5 | X448 + ML-KEM-1024 + HQC-256 | SLH-DSA-SHAKE-256s |
-| `0x06` | 3 | Lo mismo que `0x04` + clave precompartida | SLH-DSA-SHAKE-192s |
-| `0x07` | 5 | Lo mismo que `0x05` + clave precompartida | SLH-DSA-SHAKE-256s |
-| `0x01`–`0x03` | — | Retiradas | Retiradas |
+| `0x06` | 3 | As `0x04`, plus a pre-shared key | SLH-DSA-SHAKE-192s |
+| `0x07` | 5 | As `0x05`, plus a pre-shared key | SLH-DSA-SHAKE-256s |
+| `0x01`–`0x03` | — | Retired | Retired |
 
-Un identificador nunca se reutiliza. Las suites de las versiones 0.1 y 0.2
-quedaron retiradas y cualquier mensaje que las anuncie se rechaza.
+An identifier is never reused. These four suites are frozen as of 0.5.1: any
+change gets a new identifier.
 
-## Uso
+## Usage
 
 ```bash
 pip install -r requirements.txt
-python3 demo.py             # sesión completa con la suite de nivel 3
-python3 demo.py --nivel 5   # lo mismo con la suite de nivel 5
-python3 demo.py --psk       # suite con clave precompartida
-python3 -m pytest -q        # unos 2 minutos
+python3 demo.py             # full session with the level 3 suite
+python3 demo.py --nivel 5   # the same with the level 5 suite
+python3 demo.py --psk       # suite with a pre-shared key
+python3 -m pytest -q        # about 2 minutes
+python3 tools/make_vectors.py   # regenerates the test vectors
 ```
 
 ```python
 from trenza import handshake, sig, suites
 
-suite = suites.LEVEL3                          # o suites.LEVEL5
-banco_pk, banco_sk = sig.keygen(suite=suite)   # identidad del servidor
+suite = suites.LEVEL3                          # or suites.LEVEL5
+bank_pk, bank_sk = sig.keygen(suite=suite)     # identity of the server
 
-cliente = handshake.Client(server_identity=banco_pk, suite=suite)
-servidor = handshake.Server(banco_pk, banco_sk, suite=suite)
+client = handshake.Client(server_identity=bank_pk, suite=suite)
+server = handshake.Server(bank_pk, bank_sk, suite=suite)
 
-server_hello = servidor.respond(cliente.hello())
-finished, canal_cliente = cliente.finish(server_hello)   # verifica al banco
-canal_servidor = servidor.complete(finished)
+server_hello = server.respond(client.hello())
+finished, client_channel = client.finish(server_hello)   # verifies the bank
+server_channel = server.complete(finished)
 
-registro = canal_cliente.seal(b"saldo?")
-canal_servidor.open(registro)                  # b"saldo?"
+record = client_channel.seal(b"balance?")
+server_channel.open(record)                    # b"balance?"
 ```
 
-Con clave precompartida, las dos partes reciben además el mismo secreto de
-32 bytes por otro canal:
+With a pre-shared key, both parties also receive the same 32-byte secret over
+another channel:
 
 ```python
 import secrets
 
-suite = suites.LEVEL3_PSK                      # o suites.LEVEL5_PSK
-psk = secrets.token_bytes(32)                  # se entrega fuera de banda
+suite = suites.LEVEL3_PSK                      # or suites.LEVEL5_PSK
+psk = secrets.token_bytes(32)                  # delivered out of band
 
-cliente = handshake.Client(server_identity=banco_pk, suite=suite, psk=psk)
-servidor = handshake.Server(banco_pk, banco_sk, suite=suite, psk=psk)
+client = handshake.Client(server_identity=bank_pk, suite=suite, psk=psk)
+server = handshake.Server(bank_pk, bank_sk, suite=suite, psk=psk)
 ```
 
-## Diseño
+The demo prints its messages in Spanish.
 
-### Acuerdo de clave (`trenza/kem.py`)
+## Design
 
-Se ejecutan los tres mecanismos y sus secretos se mezclan con la forma de
-NIST SP 800-227, sección 4.6, ecuación (15), extendida de dos a tres
-componentes:
+### Key agreement (`trenza/kem.py`)
+
+The three mechanisms run and their secrets are combined in the shape of NIST
+SP 800-227, section 4.6, equation (15), extended from two components to three:
 
 ```
 K = SHA3-256( K1, K2, K3,  c1, c2, c3,  ek1, ek2, ek3,  domain_sep )
 ```
 
-| Símbolo | Qué es |
+| Symbol | Meaning |
 |---|---|
-| `K1, K2, K3` | Secretos de X448, ML-KEM y HQC, en ese orden |
-| `c1, c2, c3` | Texto cifrado de cada componente |
-| `ek1, ek2, ek3` | Clave pública de cada componente |
-| `domain_sep` | Cadena que identifica componentes, orden, parámetros, combinador y hash |
+| `K1, K2, K3` | Secrets of X448, ML-KEM and HQC, in that order |
+| `c1, c2, c3` | Ciphertext of each component |
+| `ek1, ek2, ek3` | Public key of each component |
+| `domain_sep` | A string naming components, order, parameters, combiner and hash |
 
-Cada entrada se codifica por separado, precedida de su longitud en 4 bytes.
-El detalle byte a byte está en `PROPIEDADES.md`.
+Each input is encoded separately, prefixed by its length in 4 bytes.
 
-### Clave precompartida (suites `0x06` y `0x07`)
+### Pre-shared key (suites `0x06` and `0x07`)
 
-Un secreto simétrico de 32 bytes que las dos partes ya comparten entra al
-combinador como un secreto más, justo después de `K3`:
+A 32-byte symmetric secret that both parties already share enters the
+combiner as one more secret, right after `K3`. It does not depend on any
+public-key mathematics. It gives two properties, each in its own model (the
+formulation is Raymond Chang's, from the pqc-forum review):
 
-```
-K = SHA3-256( K1, K2, K3, PSK,  c1, c2, c3,  ek1, ek2, ek3,  domain_sep )
-```
+- **Key establishment.** If all three families fell, what remains is not
+  public-key security: it is authenticated key establishment under a
+  pre-shared key. It holds only if the PSK has real entropy, is not reused and
+  is stored securely. It is a change of threat model.
+- **Identity.** The server is authenticated by SLH-DSA and by a PSK-bound key
+  confirmation. That a server with a valid signature but without the PSK
+  cannot finish a session is a property of that confirmation, not of the
+  signature.
 
-No depende de ninguna matemática de clave pública. Aporta dos propiedades,
-cada una en su propio modelo (formulación de Raymond Chang en pqc-forum;
-detalle en `PROPIEDADES.md`, sección 1.1):
+### Signature (`trenza/sig.py`)
 
-- **Establecimiento de clave.** Si cayeran las tres familias, lo que queda
-  no es seguridad de clave pública: es establecimiento de clave autenticado
-  bajo una clave precompartida. Solo vale si la PSK tiene entropía real, no
-  se reutiliza y se guarda bien. Es un cambio de modelo de amenaza, no un
-  refuerzo de la demostración del acuerdo de clave.
-- **Identidad.** El servidor queda autenticado por SLH-DSA y por una
-  confirmación de clave ligada a la PSK. Que un servidor con firma válida
-  pero sin la PSK no pueda terminar la sesión es una propiedad de esa
-  confirmación, no de la firma.
+SLH-DSA as FIPS 205 defines it, with a context string of the suite. There is
+no construction of our own: earlier versions combined several signatures and
+that was dropped, because an unanalyzed combination can weaken the algorithms
+it combines.
 
-Una suite con PSK no funciona sin ella, y una suite sin PSK rechaza que se
-le pase una.
-
-### Firma (`trenza/sig.py`)
-
-SLH-DSA tal como lo define FIPS 205, con una cadena de contexto propia de
-la suite. No hay construcción propia: las versiones anteriores combinaban
-varias firmas y se abandonó, porque una combinación sin analizar puede
-debilitar los algoritmos que combina.
-
-### Handshake (`trenza/handshake.py`): solo demostración
+### Handshake (`trenza/handshake.py`): demonstration only
 
 ```
-Cliente                                              Servidor
-   ClientHello: versión | suite | aleatorio | clave KEM efímera
+Client                                               Server
+   ClientHello: version | suite | random | ephemeral KEM key
    ------------------------------------------------------------>
-   ServerHello: versión | suite | aleatorio | texto cifrado KEM
-                | confirmación | firma
+   ServerHello: version | suite | random | KEM ciphertext
+                | confirmation | signature
    <------------------------------------------------------------
-   ClientFinished: confirmación
+   ClientFinished: confirmation
    ------------------------------------------------------------>
-                  canal AES-256-GCM en ambas direcciones
+                  AES-256-GCM channel in both directions
 ```
 
-El servidor firma la transcripción completa de lo intercambiado, no un
-resumen calculado antes. Las claves de sesión y las confirmaciones dependen
-de un resumen SHA3-512 de esa misma transcripción.
+The server signs the full transcript, not a digest of it. This protocol has
+not been analyzed and no security claim is made about it. The right place
+for the key agreement is an analyzed protocol such as TLS 1.3.
 
-Este protocolo no ha sido analizado y no se hace ninguna afirmación de
-seguridad sobre él. Existe para que la demo funcione de extremo a extremo.
-El lugar correcto para el acuerdo de clave es un protocolo ya estudiado,
-como TLS 1.3.
+## Measurements
 
-### Canal (`trenza/channel.py`)
+Taken with this code, on one core, Python 3.13.
 
-AES-256-GCM con una clave por dirección y un contador de 64 bits. El
-receptor solo acepta el contador que espera, lo que descarta registros
-repetidos, reordenados u omitidos.
-
-## Medidas reales
-
-Tomadas con este código, en un solo núcleo, Python 3.13.
-
-| Elemento (bytes) | Nivel 3 | Nivel 5 | RSA-2048 |
+| Item (bytes) | Level 3 | Level 5 | RSA-2048 |
 |---|---|---|---|
-| Clave pública de acuerdo | 5.754 | 8.861 | 256 |
-| Texto cifrado de acuerdo | 10.122 | 16.045 | 256 |
-| Clave pública de identidad | 48 | 64 | 256 |
-| Firma | 16.224 | 29.792 | 256 |
-| Handshake completo en la red | 32.232 | 54.830 | — |
+| Key-agreement public key | 5,754 | 8,861 | 256 |
+| Key-agreement ciphertext | 10,122 | 16,045 | 256 |
+| Identity public key | 48 | 64 | 256 |
+| Signature | 16,224 | 29,792 | 256 |
+| Full handshake on the wire | 32,232 | 54,830 | — |
 
-| Paso | Nivel 3 | Nivel 5 |
+| Step | Level 3 | Level 5 |
 |---|---|---|
-| ClientHello (generar clave efímera) | 7–9 ms | 5–9 ms |
-| ServerHello (encapsular + firmar) | 1,7–2,3 s | 1,5–2,3 s |
-| ClientFinished (verificar + desencapsular) | 10–13 ms | 18–27 ms |
+| ClientHello (generate ephemeral key) | 7–9 ms | 5–9 ms |
+| ServerHello (encapsulate + sign) | 1.7–2.3 s | 1.5–2.3 s |
+| ClientFinished (verify + decapsulate) | 10–13 ms | 18–27 ms |
 
-Casi todo el tiempo del servidor es la firma SLH-DSA. Las variantes "s"
-(firma pequeña) son las más lentas al firmar; las variantes "f" firman
-mucho más rápido a cambio de firmas de mayor tamaño.
+Almost all of the server time is the SLH-DSA signature.
 
-## Trabajo relacionado
+## Security claims in one paragraph
 
-- **draft-preussmattsson-tls-hqckem** (IETF) define para TLS 1.3 grupos que
-  combinan HQC, ML-KEM y una curva. Su grupo `HQCKEM256MLKEM1024X448` usa
-  los mismos tres componentes que la suite `0x05` y pesa lo mismo: 8.861 y
-  16.045 bytes. Concatena los secretos y delega la mezcla en TLS.
-- **draft-irtf-cfrg-hybrid-kems** (IRTF CFRG) define combinadores para un
-  KEM poscuántico y un componente tradicional. Usa la misma forma de
-  combinador, pero deja fuera de alcance los híbridos de más de dos
-  componentes y no trata claves precompartidas. Comparación punto por punto
-  en `PROPIEDADES.md`, sección 6.
-- **NIST SP 800-227** describe los combinadores aprobados para KEM
-  compuestos; de ahí sale la forma del combinador.
-- **RFC 10024** define el híbrido de dos componentes X25519 + ML-KEM.
-- **Rosenpass** combina Classic McEliece y ML-KEM junto a WireGuard.
-- **Chempat** propone un combinador genérico en el IETF.
+The session key is intended to stay secret if at least one of two things
+holds: against a classical attacker, X448 is secure and SHA3-256 behaves as a
+random oracle; against a quantum attacker, ML-KEM or HQC is secure and
+SHA3-256 over the fixed input layout is a pseudorandom function keyed by that
+component's secret. Neither statement is proven for this construction.
+`SPEC.md`, section 9, has the exact wording and section 10 the open issues.
 
-## Cambios
+## Known limits
 
-### 0.5
+- **No proof.** The proof cited by SP 800-227 covers two KEM components.
+- **HQC is moving.** A note posted to pqc-forum in December 2026 questions
+  how the HQC specification derives its decapsulation-failure rate, and NIST
+  plans a parameter change. HQC suites will need new identifiers when FIPS 207
+  is published.
+- **Identity rests on one assumption.** SLH-DSA depends on the SHA-3 family,
+  as does the combiner, and ML-KEM and HQC use it internally.
+- **Component keys are generated separately,** which gives weaker binding
+  than deriving them from one seed.
+- **128-bit binding at level 5.** The combiner outputs 256 bits.
+- **No audit.** Neither this code nor the libraries it uses were reviewed.
+- **X448 does not resist a quantum computer.** It is the classical component.
+- **Python.** No constant-time guarantees in our own layer.
+- **No certificates.** The server identity key is handed over manually.
 
-Recoge la segunda ronda de la revisión en pqc-forum. Las suites y el
-combinador no cambian; el handshake de demostración sí, y deja de ser
-compatible con el de la 0.4.
+## Related work
 
-| Cambio | Motivo |
+- **NIST SP 800-227** describes the approved combiners for composite KEMs.
+- **draft-irtf-cfrg-hybrid-kems** (IRTF CFRG) defines combiners for one
+  post-quantum KEM and one traditional component. It uses the same combiner
+  shape but leaves more than two components out of scope.
+- **draft-preussmattsson-tls-hqckem** (IETF) defines TLS 1.3 groups with
+  HQC, ML-KEM and a curve. Its `HQCKEM256MLKEM1024X448` group uses the same
+  three components as suite `0x05`, with the same sizes.
+- **RFC 10024** defines the two-component hybrid X25519 + ML-KEM.
+
+## Changes
+
+### 0.5.1
+
+No change to the construction or to the code of the package.
+
+| Change | Reason |
 |---|---|
-| El servidor firma la transcripción completa en lugar de un resumen de 32 bytes | Un resumen de 256 bits limitaba la firma a 128 bits de resistencia a colisiones, por debajo de los niveles 3 y 5 |
-| El resumen de la transcripción que entra en las claves y confirmaciones pasa de SHA3-256 a SHA3-512 | La misma razón |
-| Byte de versión del handshake `0x02`; el `0x01` se rechaza | Un formato que cambia no conserva su identificador |
-| Las dos propiedades de las suites con PSK, cada una con su modelo | Formulación de Raymond Chang |
-| Tabla de qué propiedad del hash usa cada parte | Que un resultado contra Keccak tenga un alcance definido |
-| Comparación con `draft-irtf-cfrg-hybrid-kems` | No se había revisado |
+| `SPEC.md`: the frozen construction in English | A stable object for proof and review |
+| Security claim written in two parts, classical and quantum | The quantum part cannot rely on a random oracle in a machine-checked proof |
+| `vectors/combiner.json` and `tools/make_vectors.py` | Fixed inputs and outputs for other implementations |
+| HQC failure-rate note recorded as an open issue | It bears on the level 5 suites |
+| README in English; the Spanish one is `README.es.md` | Reviewers read English |
 
-### 0.4
+Earlier changes are listed in `README.es.md`.
 
-| Cambio | Motivo |
-|---|---|
-| Suites `0x06` y `0x07` con clave precompartida obligatoria | Añade un secreto que no depende de ningún problema de clave pública |
-| Las suites `0x04` y `0x05` no cambian | Una prueba fija su resultado exacto para entradas conocidas |
+## What the tests check
 
-### 0.3
+- Both sides derive the same key and can talk in both directions.
+- The combiner outputs exactly the hash of the documented layout, and
+  reproduces the published test vectors.
+- The key depends on every secret, every ciphertext, every public key and
+  the suite, and on the PSK in the PSK suites.
+- Altered ciphertexts, signatures, records and handshake messages are
+  rejected, as are retired, unknown or mismatched suites.
+- The signature covers the full transcript and not a digest of it.
+- The figures and strings in `SPEC.md` and `PROPIEDADES.md` match the code.
 
-Recoge la revisión pública del prototipo en la lista pqc-forum del NIST
-(diciembre de 2026).
+It was also checked that the tests fail when each protection is removed from
+the code.
 
-| Cambio | Motivo |
-|---|---|
-| La firma pasa a ser SLH-DSA sola | Las firmas compuestas son un área inmadura; SLH-DSA ya es una elección conservadora y no necesita combinarse |
-| X25519 pasa a X448 | Sube el componente clásico de unos 128 a unos 224 bits |
-| Combinador alineado con SP 800-227, ec. (15) | Textos cifrados y claves como entradas separadas, separador de dominio completo y al final, longitud delante de cada entrada |
-| Suites `0x04` y `0x05`; se retiran `0x02` y `0x03` | Un identificador no se redefine |
-| Nuevo `PROPIEDADES.md` | Fija qué se afirma, qué no, el orden y las codificaciones |
-| El handshake queda marcado como demostración | Es la parte sin analizar |
+## License
 
-Con estos cambios, ni el código propio ni los algoritmos elegidos, según
-sus especificaciones, usan SHA-2.
-
-### 0.2
-
-| Cambio | Motivo |
-|---|---|
-| SLH-DSA pasa de SHA-2 a SHAKE | Precaución tras los ataques de noviembre de 2026 a LMS y XMSS con SHA-2 |
-| Se añade Ed25519 a la firma | Revertido en 0.3 |
-| Suite nueva de nivel 5 | Es el nivel en el que convergen las guías nacionales |
-
-## Qué verifican las pruebas
-
-Todas corren una vez por suite.
-
-- Las dos partes obtienen la misma clave y pueden hablar en ambos sentidos.
-- El combinador produce exactamente el hash de la disposición documentada.
-- La clave final depende de cada secreto, cada texto cifrado, cada clave
-  pública y la suite.
-- Mover un byte de una entrada a la vecina cambia el resultado.
-- Alterar cualquiera de los tres textos cifrados cambia la clave.
-- Un punto X448 degenerado se rechaza.
-- En las suites con PSK: la clave depende de la PSK, conocer los tres
-  secretos de los componentes no basta sin ella, y un servidor con firma
-  válida pero sin la PSK correcta es rechazado.
-- Las suites ya publicadas conservan su resultado exacto.
-- La firma es la de SLH-DSA estándar bajo el contexto de la suite, y una
-  firma hecha con otro contexto se rechaza.
-- Firmas alteradas, de otra clave o de otra suite se rechazan.
-- El código propio no usa SHA-2, Curve25519 ni ML-DSA.
-- Un impostor sin la clave de identidad es rechazado.
-- La firma del servidor verifica contra la transcripción completa y no
-  contra un resumen de ella.
-- La confirmación del servidor coincide con un cálculo independiente del
-  calendario de claves documentado.
-- La versión anterior del handshake se rechaza.
-- Ningún separador de dominio es sufijo de otro.
-- Un intermediario que sustituye la clave efímera del cliente es detectado.
-- Las suites retiradas, una desconocida y una distinta de la configurada se
-  rechazan, cada una con su propio error.
-- Registros alterados, repetidos o fuera de orden se rechazan.
-- Las cifras y cadenas de `PROPIEDADES.md` coinciden con el código.
-
-Además se comprobó que las pruebas fallan cuando se quita cada protección
-del código.
-
-## Límites conocidos
-
-- **Sin demostración formal.** La que cita SP 800-227 para la ecuación (15)
-  cubre dos componentes KEM. Esta extensión a tres, con un componente
-  Diffie-Hellman, no tiene demostración propia.
-- **La clave precompartida no tiene análisis propio.** La norma advierte
-  que los esquemas con claves precompartidas son más complejos. Tampoco
-  hay mecanismo para identificar ni rotar las PSK.
-- **La identidad depende de un solo supuesto.** SLH-DSA descansa en la
-  familia SHA-3, igual que el combinador. ML-KEM y HQC también la usan por
-  dentro. `PROPIEDADES.md`, sección 2.1, detalla qué propiedad usa cada
-  parte.
-- **Claves de los componentes generadas por separado.** El borrador del
-  CFRG pide por defecto una sola semilla; hacerlo por separado deja una
-  ligadura más débil.
-- **Ligadura de 128 bits en el nivel 5.** El combinador produce 256 bits.
-- **Sin auditoría.** Ni este código ni la combinación han sido revisados
-  formalmente por criptógrafos.
-- **Depende de bibliotecas de terceros.** La matemática viene de
-  `cryptography` y `pqcrypto`. No se inspeccionó su código interno ni su
-  estado de auditoría.
-- **X448 no resiste a un computador cuántico.** Es el componente clásico.
-- **Retículos bajo estudio.** En noviembre de 2026 se publicó un algoritmo
-  cuántico teórico contra los retículos modulares de ML-KEM. No es práctico
-  para estos parámetros, y este prototipo no lo analiza.
-- **HQC puede cambiar.** Se usa la versión que trae la biblioteca, que
-  puede diferir del estándar final (FIPS 207).
-- **Python.** No hay garantías de tiempo constante en la capa propia ni
-  borrado de secretos en memoria.
-- **Sin certificados.** La clave de identidad del servidor se entrega a
-  mano.
-- **Sin vectores de prueba.** Toda la generación de claves es aleatoria.
-
-## Licencia
-
-Apache License 2.0. Ver `LICENSE` y `NOTICE`.
+Apache License 2.0. See `LICENSE` and `NOTICE`.
 
 Copyright 2026 Asdrubal Vargas.

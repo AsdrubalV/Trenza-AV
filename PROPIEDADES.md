@@ -1,14 +1,17 @@
-# Trenza-AV 0.5 — Propiedades, codificaciones y límites
+# Trenza-AV 0.5.1 — Propiedades, codificaciones y límites
 
 Este documento fija qué pretende garantizar el prototipo, qué no, y el
 formato exacto de cada dato. Las cifras y cadenas que aparecen aquí se
 comprueban contra el código en `tests/test_docs.py`.
 
+La referencia de la construcción congelada es `SPEC.md`, en inglés. Si los
+dos documentos difieren, vale `SPEC.md`.
+
 ## 1. Qué se afirma y qué no
 
 | Parte | Propiedad buscada | Estado |
 |---|---|---|
-| Acuerdo de clave | La clave de sesión se mantiene secreta frente a un atacante activo (IND-CCA) mientras al menos uno de los tres componentes resista | Intención de diseño. Sigue la forma de NIST SP 800-227, ecuación (15). **Sin demostración propia** para tres componentes |
+| Acuerdo de clave | La clave de sesión se mantiene secreta frente a un atacante activo (IND-CCA) mientras al menos uno de los tres componentes resista, en las dos partes de 1.2 | Intención de diseño. Sigue la forma de NIST SP 800-227, ecuación (15). **Sin demostración propia** para tres componentes |
 | Acuerdo de clave con PSK (suites `0x06` y `0x07`) | Dos propiedades distintas, cada una en su propio modelo: ver 1.1 | Intención de diseño. Comprobado que la clave depende de la PSK. **Sin demostración** |
 | Acuerdo de clave | La clave queda atada a cada texto cifrado, cada clave pública y la suite | Comprobado con pruebas de dependencia. No demostrado formalmente como propiedad de ligadura |
 | Firma | Las propiedades de SLH-DSA según FIPS 205 | Heredadas. La firma es la del algoritmo estándar, sin modificar |
@@ -57,7 +60,27 @@ pública del prototipo (pqc-forum, 7 de diciembre de 2026).
   demostración. La propiedad B se observa en las pruebas, pero no está
   analizada.
 
-### 1.2 No se afirma
+### 1.2 La afirmación de secreto, en dos partes
+
+Hasta la versión 0.5 la afirmación era una sola: basta un componente más
+SHA3-256 como oráculo aleatorio. Desde la 0.5.1 se escribe en dos partes,
+porque cada una necesita su propia demostración (`SPEC.md`, sección 9.1):
+
+- **Parte clásica (Claim C).** Frente a un atacante clásico, la clave es
+  secreta si X448 cumple el supuesto de Diffie-Hellman fuerte y SHA3-256 se
+  modela como oráculo aleatorio.
+- **Parte cuántica (Claim Q).** Frente a un atacante cuántico, la clave es
+  secreta si ML-KEM o HQC es un KEM seguro (IND-CCA2) con probabilidad de
+  fallo despreciable para todo mensaje, y SHA3-256, con la disposición de
+  entradas de 3.4, es una función pseudoaleatoria cuando su clave es el
+  secreto de ese componente y el atacante elige todo lo demás.
+
+La parte cuántica evita el oráculo aleatorio a propósito: la versión de
+CryptoVerif válida frente a atacantes cuánticos (Blanchet y Jacomme, CSF
+2024) no admite el oráculo aleatorio cuántico. Ninguna de las dos partes
+está demostrada.
+
+### 1.3 No se afirma
 
 - Que el combinador de tres componentes sea seguro. La demostración que
   cita la norma cubre dos componentes KEM en el modelo de oráculo aleatorio.
@@ -66,6 +89,7 @@ pública del prototipo (pqc-forum, 7 de diciembre de 2026).
   (FIPS 207, aún sin publicar).
 - Nada sobre el efecto de resultados criptoanalíticos recientes o no
   publicados, ni sobre curvas elípticas ni sobre retículos.
+- Que SHA3-256 tenga la propiedad que pide la parte cuántica de 1.2.
 - Que mezclar la clave precompartida de esta forma sea seguro. La norma
   advierte que los esquemas con claves precompartidas son más complejos
   que el caso de dos componentes.
@@ -321,7 +345,9 @@ datos asociados = contador || datos asociados de la aplicación
 
 1. Una demostración para el combinador de tres componentes que trate los
    fallos de desencapsulación de HQC y fije el modelo de adversario.
-2. Vectores de prueba con entradas y salidas fijas.
+2. Vectores de prueba de generación de claves y encapsulación. Desde la
+   0.5.1 existen los del combinador (`vectors/combiner.json`); los demás
+   no se pueden fijar porque la biblioteca no admite semilla.
 3. Sustituir el handshake por un protocolo analizado, como TLS 1.3, o
    analizar este. De él depende la propiedad B de 1.1.
 4. Revisión de la implementación por especialistas.
@@ -331,6 +357,18 @@ datos asociados = contador || datos asociados de la aplicación
 7. Generar las claves de los componentes a partir de una sola semilla,
    como pide por defecto `draft-irtf-cfrg-hybrid-kems`. La biblioteca usada
    no lo permite.
+8. Una cota de fallos de HQC válida para todo mensaje. D. Kirtchakov
+   señaló en pqc-forum (15 de diciembre de 2026) que la especificación de
+   HQC calcula su tasa de fallos para un mensaje al azar, y que por la regla
+   de desempate del decodificador el fallo depende del mensaje. No describe
+   ningún ataque. En el modelo de esa nota, para HQC-5 la probabilidad del
+   evento que acota queda entre 1 y 8 bits por encima de la tabla de la
+   especificación, y para HQC-3 dentro de ella. Las suites `0x05` y `0x07`
+   usan HQC-256 (HQC-5); las suites `0x04` y `0x06` usan HQC-192 (HQC-3).
+   Según la nota, el equipo de HQC aceptó cambiar la regla de desempate y
+   el NIST prevé cambiar parámetros. La biblioteca usa una implementación
+   propia en Rust (`backbone-hqc` 0.2.0); no se comprobó cómo desempata ni
+   qué revisión de la especificación sigue.
 
 ## 6. Comparación con `draft-irtf-cfrg-hybrid-kems`
 
@@ -398,6 +436,10 @@ La versión 0.5 recoge la segunda ronda de la misma revisión:
 | Raymond Chang: no cubrirse con un segundo hash dentro de la construcción; dejar escrito qué propiedad usa cada parte y tratar el hash como parámetro con nombre | Sección 2.1 |
 | Mención de `draft-irtf-cfrg-hybrid-kems` en la lista (Kris Kwiatkowski) | Sección 6 |
 | Observación hecha en otro hilo de la lista, no dirigida a este prototipo: firmar un resumen ya calculado limita la firma a la resistencia a colisiones del resumen | El handshake firma la transcripción completa (3.7) |
+
+La versión 0.5.1 no cambia la construcción. Añade `SPEC.md` y los vectores
+de prueba, y reescribe la afirmación de secreto en dos partes tras leer el
+artículo de CryptoVerif que recomendó Raymond Chang.
 
 Las recomendaciones recibidas no implican que sus autores respalden este
 prototipo.
