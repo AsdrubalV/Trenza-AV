@@ -168,3 +168,15 @@ def test_spanish_readme_is_kept(readme):
     spanish = (ROOT / "README.es.md").read_text(encoding="utf-8")
     assert "prototipo de investigación" in spanish.lower()
     assert "SPEC.md" in spanish
+
+
+def test_spec_pins_the_hqc_revision_and_the_tie_rule(spec):
+    for phrase in ("v5.0", "v5.1", "not interoperable", "lowest index"):
+        assert phrase in spec, f"missing «{phrase}»"
+    assert "It was not checked which revision" not in spec
+    assert "It was not checked how" not in spec
+
+
+def test_properties_document_records_the_hqc_check(text):
+    assert "v5.0" in text and "v5.1" in text
+    assert "índice más bajo" in text

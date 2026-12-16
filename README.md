@@ -178,10 +178,11 @@ component's secret. Neither statement is proven for this construction.
 ## Known limits
 
 - **No proof.** The proof cited by SP 800-227 covers two KEM components.
-- **HQC is moving.** A note posted to pqc-forum in December 2026 questions
-  how the HQC specification derives its decapsulation-failure rate, and NIST
-  plans a parameter change. HQC suites will need new identifiers when FIPS 207
-  is published.
+- **HQC is moving.** The suites use HQC as in specification v5.0. Version
+  5.1 (November 2026) raised the error weights and is not interoperable with
+  it, and a note posted to pqc-forum in December 2026 questions how the
+  specification derives its decapsulation-failure rate. HQC suites will need
+  new identifiers to follow v5.1 or FIPS 207.
 - **Identity rests on one assumption.** SLH-DSA depends on the SHA-3 family,
   as does the combiner, and ML-KEM and HQC use it internally.
 - **Component keys are generated separately,** which gives weaker binding
@@ -215,6 +216,7 @@ No change to the construction or to the code of the package.
 | Security claim written in two parts, classical and quantum | The quantum part cannot rely on a random oracle in a machine-checked proof |
 | `vectors/combiner.json` and `tools/make_vectors.py` | Fixed inputs and outputs for other implementations |
 | HQC failure-rate note recorded as an open issue | It bears on the level 5 suites |
+| HQC revision pinned to v5.0, and the decoder's tie rule checked | The library predates v5.1 |
 | README in English; the Spanish one is `README.es.md` | Reviewers read English |
 
 Earlier changes are listed in `README.es.md`.

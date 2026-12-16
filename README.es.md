@@ -217,6 +217,7 @@ No cambia la construcción ni el código del paquete.
 | La afirmación de seguridad pasa a tener dos partes, clásica y cuántica | La parte cuántica no puede apoyarse en un oráculo aleatorio en una demostración verificada por máquina |
 | `vectors/combiner.json` y `tools/make_vectors.py` | Entradas y salidas fijas para otras implementaciones |
 | La nota sobre la tasa de fallos de HQC queda como asunto abierto | Afecta a las suites de nivel 5 |
+| Se fija la revisión de HQC (v5.0) y se comprueba la regla de desempate | La biblioteca es anterior a la v5.1 |
 | El README principal pasa a inglés; este es `README.es.md` | Quienes revisan leen inglés |
 
 ### 0.5

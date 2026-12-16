@@ -52,14 +52,29 @@ of classical security and none against a quantum computer.
 |---|---|---|
 | X448 | RFC 7748 | `cryptography` 50.0.1 |
 | ML-KEM-768, ML-KEM-1024 | FIPS 203 | `pqcrypto` 1.0.0 (`backbone-ml-kem` 0.2.0) |
-| HQC-192, HQC-256 | HQC specification; FIPS 207 not yet published | `pqcrypto` 1.0.0 (`backbone-hqc` 0.2.0) |
+| HQC-192, HQC-256 | HQC specification v5.0 (August 2025); FIPS 207 not yet published | `pqcrypto` 1.0.0 (`backbone-hqc` 0.2.0) |
 | SLH-DSA-SHAKE-192s, -256s | FIPS 205 | `pqcrypto` 1.0.0 |
 | SHA3-256, SHA3-512, SHAKE256 | FIPS 202 | Python standard library |
 | AES-256-GCM (demo channel) | SP 800-38D | `cryptography` 50.0.1 |
 
-The crate names were read from the library binary. The source code of the
-libraries was not reviewed. It was not checked which revision of the HQC
-specification `backbone-hqc` 0.2.0 implements; see 9.2.
+The crate names were read from the library binary. Apart from the HQC check
+below, the source code of the libraries was not reviewed.
+
+**HQC revision.** The frozen suites use HQC as in specification v5.0, not
+v5.1. The evidence, from the published source of `backbone-hqc` 0.2.0:
+
+- Its README states byte-for-byte validation against the HQC team's reference
+  implementation v5.0.0.
+- Its weights are ω = 100 and ω_r = ω_e = 114 for HQC-192, and ω = 131 and
+  ω_r = ω_e = 149 for HQC-256.
+- Its secret keys measure 4,602 and 7,333 bytes. In v5.1 the secret key is a
+  32-byte seed.
+
+Specification v5.1 (9 November 2026) raises ω by one in every parameter set
+and ω_r by one in HQC-1 and HQC-5, and is not interoperable with v5.0. An
+implementation of these suites built on an HQC v5.1 library will therefore
+not interoperate with this one. The optimized code path of the crate
+(carry-less multiplication) is not compiled into the library used here.
 
 ### 3.1 Sizes (bytes)
 
@@ -303,10 +318,18 @@ parameter of the suite, and replacing it means a new suite identifier.
    the note, the HQC team has agreed that the tie-breaking procedure has to
    change (their statement names HQC-1), and NIST plans a change of HQC
    parameters. Suites `0x05` and `0x07` use HQC-256 (HQC-5) and
-   suites `0x04` and `0x06` use HQC-192 (HQC-3). It was not checked how
-   `backbone-hqc` 0.2.0 breaks ties.
-3. **HQC will change.** When FIPS 207 is published, HQC suites will need new
-   identifiers.
+   suites `0x04` and `0x06` use HQC-192 (HQC-3). Checked for this prototype:
+   the inner decoder of `backbone-hqc` 0.2.0 resolves an exact tie to the
+   lowest index, the rule the note analyzes, so its observation applies here.
+   This was verified by running the crate's decoder on constructed two-way
+   ties (`tools/hqc_tie_check.md`). The note's figures are for the weights of
+   v5.1; no bound was computed for the v5.0 weights these suites use. The
+   decoder defects reported in the HQC team's optimized C implementation
+   concern code this library does not contain.
+3. **HQC has already moved.** The suites use the v5.0 weights. The HQC team
+   raised them in v5.1, citing the new failure analysis and minor
+   cryptanalytic improvements. Moving to v5.1, or to FIPS 207 when it is
+   published, needs new suite identifiers.
 4. **Component keys are generated separately.** The library does not accept
    a seed. `draft-irtf-cfrg-hybrid-kems` derives both component keys from one
    seed by default and notes that separate generation weakens binding.

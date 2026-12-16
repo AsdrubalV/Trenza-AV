@@ -366,9 +366,23 @@ datos asociados = contador || datos asociados de la aplicación
    especificación, y para HQC-3 dentro de ella. Las suites `0x05` y `0x07`
    usan HQC-256 (HQC-5); las suites `0x04` y `0x06` usan HQC-192 (HQC-3).
    Según la nota, el equipo de HQC aceptó cambiar la regla de desempate y
-   el NIST prevé cambiar parámetros. La biblioteca usa una implementación
-   propia en Rust (`backbone-hqc` 0.2.0); no se comprobó cómo desempata ni
-   qué revisión de la especificación sigue.
+   el NIST prevé cambiar parámetros.
+9. Seguir la revisión actual de HQC. Comprobado en el código publicado de
+   `backbone-hqc` 0.2.0, la implementación en Rust que usa la biblioteca:
+   - Sigue la especificación v5.0 de HQC (agosto de 2025), no la v5.1 (9 de
+     noviembre de 2026). Su README declara validación byte a byte contra la
+     implementación de referencia v5.0.0, y sus pesos y tamaños de clave
+     secreta son los de la v5.0.
+   - La v5.1 sube en uno el peso ω en los tres conjuntos y ω_r en HQC-1 y
+     HQC-5, y no es interoperable con la v5.0. Las suites congeladas usan,
+     por tanto, HQC v5.0; pasar a la v5.1 o a FIPS 207 exige suites nuevas.
+   - El decodificador interno resuelve un empate exacto a favor del índice más bajo,
+     la regla que analiza la nota del punto 8, así que su observación se
+     aplica aquí. Se verificó ejecutando el decodificador sobre empates
+     construidos (`tools/hqc_tie_check.md`). Las cifras de la nota son para
+     los pesos de la v5.1; no se calculó ninguna cota para los de la v5.0.
+   - Los defectos corregidos en el decodificador optimizado del equipo de
+     HQC son de un código que esta biblioteca no contiene.
 
 ## 6. Comparación con `draft-irtf-cfrg-hybrid-kems`
 
